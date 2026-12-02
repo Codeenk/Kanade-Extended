@@ -7,6 +7,7 @@ use kanade_runtime::Key;
 use kanade_runtime::service::Service;
 
 use super::list;
+use crate::island::activity::{Ending, Leave};
 use crate::sources::audio::Node;
 use crate::sources::power::Profile;
 use crate::sources::wifi::{self, Secret};
@@ -68,6 +69,8 @@ pub enum At {
 
     Brightness,
     Profile(Profile),
+    Power(Leave),
+    ClearNotifs,
 
     // a listing sub-surface's back chevron and switch
     Back,
@@ -140,6 +143,9 @@ pub struct Focus {
 
     // how far a listing sub-surface's rows scrolled, in pixels
     pub offset: f32,
+
+    // how far the embedded notification viewer scrolled, in pixels
+    pub notif_offset: f32,
 }
 
 impl Service for Focus {
@@ -155,14 +161,30 @@ impl Service for Focus {
  * Up and Down go to the nearest one. `rows` are a sub-surface's, top first, under its header, or at
  * the top level the tiles'; `stop` says a cast can be stopped
  */
+pub(super) fn power_leaves(has_lock: bool) -> Vec<Leave> {
+    let mut leaves = Vec::with_capacity(5);
+    if has_lock {
+        leaves.push(Leave::Lock);
+    }
+    leaves.extend([
+        Leave::Sleep,
+        Leave::Ending(Ending::LogOut),
+        Leave::Ending(Ending::Restart),
+        Leave::Ending(Ending::PowerOff),
+    ]);
+    leaves
+}
+
 fn grid(
     sub: Option<&Subsurface>,
     rows: Vec<Vec<(At, f32)>>,
     stop: bool,
     has_media: bool,
+    has_lock: bool,
+    has_notifs: bool,
 ) -> Vec<Vec<(At, f32)>> {
     match sub {
-        // `rows` are the tiles' rows, then optional embedded media, sliders, and profiles
+        // `rows` are the tiles' rows, then optional embedded media, sliders, profiles, power, and notifications
         None => {
             let mut grid = Vec::new();
 
@@ -183,6 +205,15 @@ fn grid(
                     (At::MediaNext, 0.96),
                 ]);
             }
+            let power_items = power_leaves(has_lock);
+            let power_row = power_items
+                .iter()
+                .enumerate()
+                .map(|(index, &leave)| {
+                    let middle = (index as f32 + 0.5) / power_items.len() as f32;
+                    (At::Power(leave), middle)
+                })
+                .collect();
             grid.extend([
                 vec![(At::Speaker, 0.45), (At::Audio, 0.97)],
                 vec![(At::Brightness, 0.5)],
@@ -195,7 +226,11 @@ fn grid(
                         (At::Profile(profile), middle)
                     })
                     .collect(),
+                power_row,
             ]);
+            if has_notifs {
+                grid.push(vec![(At::ClearNotifs, 0.92)]);
+            }
             grid
         }
         Some(Subsurface::Wifi | Subsurface::Bluetooth) => {
@@ -228,8 +263,15 @@ impl Focus {
      * the targets of the level this focus is on. Taken from the focus itself, never a stored one,
      * which may be an earlier visit's sub-surface while this visit starts at the top level
      */
-    pub fn grid(&self, rows: Vec<Vec<(At, f32)>>, stop: bool, has_media: bool) -> Vec<Vec<(At, f32)>> {
-        grid(self.sub.as_ref(), rows, stop, has_media)
+    pub fn grid(
+        &self,
+        rows: Vec<Vec<(At, f32)>>,
+        stop: bool,
+        has_media: bool,
+        has_lock: bool,
+        has_notifs: bool,
+    ) -> Vec<Vec<(At, f32)>> {
+        grid(self.sub.as_ref(), rows, stop, has_media, has_lock, has_notifs)
     }
 
     // a listing sub-surface: its header, then rows that scroll
@@ -288,6 +330,7 @@ impl Focus {
             ring: self.ring.top(),
             sub: Some(sub),
             offset: 0.0,
+            notif_offset: self.notif_offset,
         }
     }
 
@@ -297,6 +340,7 @@ impl Focus {
             ring: self.ring.top(),
             sub: Some(Subsurface::Arrange { draft, chosen: 0 }),
             offset: 0.0,
+            notif_offset: self.notif_offset,
         }
     }
 
@@ -328,21 +372,25 @@ impl Focus {
                 ring: self.ring.onto(At::Wifi),
                 sub: None,
                 offset: 0.0,
+                notif_offset: self.notif_offset,
             },
             Some(Subsurface::Bluetooth) => Focus {
                 ring: self.ring.onto(At::Bluetooth),
                 sub: None,
                 offset: 0.0,
+                notif_offset: self.notif_offset,
             },
             Some(Subsurface::Audio) => Focus {
                 ring: self.ring.onto(At::Audio),
                 sub: None,
                 offset: 0.0,
+                notif_offset: self.notif_offset,
             },
             Some(Subsurface::Arrange { .. }) => Focus {
                 ring: self.ring.onto(At::Edit),
                 sub: None,
                 offset: 0.0,
+                notif_offset: self.notif_offset,
             },
             Some(Subsurface::Password { ssid, .. }) => Focus {
                 ring: self.ring.onto(At::Network(ssid.clone())),

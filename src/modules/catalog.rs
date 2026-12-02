@@ -882,6 +882,7 @@ notifications dnd on until <HH:MM>
         start: |app| {
             service::watch::<IslandService>(surfaces::controls::follow);
             service::watch::<lock::Said>(surfaces::controls::follow);
+            surfaces::controls::start();
             app
         },
     },

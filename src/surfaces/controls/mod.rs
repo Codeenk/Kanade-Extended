@@ -13,27 +13,29 @@
 //! is a key away, a ring on the one the arrows reach (`focus`). The pencil in the header arranges
 //! the tiles (`arrange`): move, resize, hide or bring back, saved by Done.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
-use std::time::Instant;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::sources::brightness::Brightness;
 use crate::sources::media::{self, Control};
 use crate::sources::playback::Playback;
 use crate::sources::pulse::Audio;
-use kanade_runtime::service::Service;
+use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Center, Color, Column, Cursor, End, Key, Padding, Parent, Rectangle, Row, Scroll, Start,
-    Text, Widget, children, request_frame,
+    Center, Color, Column, Cursor, End, Key, Padding, Parent, Rectangle, Row, Scroll, SpaceBetween,
+    Stack, Start, Text, Widget, children, request_frame,
 };
 
-use self::focus::{Act, At, Focus, Subsurface};
+use self::focus::{Act, At, Focus, Subsurface, power_leaves};
 use super::slider::Slider;
 use super::{Outline, store};
 use crate::cluster;
 use crate::config::{self, NightMode};
 use crate::icon::Icon;
-use crate::island::activity::Uplink;
+use crate::island::activity::{Ending, Leave, Uplink};
 use crate::island::geometry;
 use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
@@ -48,15 +50,16 @@ use crate::sources::focus as quiet;
 use crate::sources::network::{Connectivity, set_wifi};
 use crate::sources::night_light::{self, Shade};
 use crate::sources::niri::Target;
-use crate::sources::notifications::{self, timed};
+use crate::sources::notifications::{self, Daemon, Notification, Notifications, timed};
 use crate::sources::power::{self, Profile, Profiles};
 use crate::sources::privacy::{self, Privacy};
+use crate::sources::session;
 use crate::sources::system::Radio;
 use crate::sources::wifi::{self as wireless, Failure, Join, Link, Networks, Security};
 use crate::theme::space::{INSET, TARGET};
-use crate::theme::{self, DISABLED};
+use crate::theme::{self, DISABLED, radius};
 use crate::tiles::{self, Placed, Tile};
-use crate::view::{bar, rise};
+use crate::view::{self, bar, rise};
 
 mod arrange;
 mod audio;
@@ -93,6 +96,21 @@ const NUMBER: f32 = 30.0;
 const TRACK: f32 = 28.0;
 const TRACK_INSET: f32 = (TRACK - TARGET) / 2.0;
 
+// the power controls row
+const POWER_HEIGHT: f32 = 46.0;
+const POWER_GAP: f32 = 6.0;
+const CONFIRM_TIMEOUT: Duration = Duration::from_secs(4);
+
+// the embedded notification viewer
+const NOTIF_HEADER_H: f32 = 22.0;
+const NOTIF_EMPTY_H: f32 = 40.0;
+const NOTIF_ROW_H: f32 = 60.0;
+const NOTIF_ROW_GAP: f32 = 6.0;
+const NOTIF_LIST_MAX: f32 = 200.0;
+const NOTIF_WHEEL: f32 = 36.0;
+
+static ARMED_POWER: Mutex<Option<(Ending, Instant)>> = Mutex::new(None);
+
 /*
  * the top level, or the sub-surface entered from it. `visit`, `held` and `dnd` are the view's own
  * read of IslandService, so this never reads it again; `dnd` is none while the notifications Module
@@ -111,7 +129,7 @@ pub fn surface(
         media::watch();
     }
 
-    let shape = geometry::CONTROLS;
+    let shape = geometry::CONTROLS_EXPANDED;
     let focus = Focus::read().of(visit, held);
 
     let grid = targets(&focus);
@@ -125,7 +143,10 @@ pub fn surface(
             rise(2, quick_toggles(monitor, dnd, ring.as_ref())),
             rise(3, embedded_media(ring.as_ref(), now)),
             rise(4, levels(ring.as_ref())),
-            rise(5, profiles(ring.as_ref()))
+            rise(5, profiles(ring.as_ref())),
+            rise(6, power_controls(ring.as_ref(), now)),
+            rise(7, section_divider()),
+            rise(8, embedded_notifications(focus.notif_offset, ring.as_ref()))
         ])
         .width(WIDTH)
         .gap(GAP),
@@ -162,9 +183,15 @@ pub fn surface(
         Some(Subsurface::Arrange { draft, chosen }) => arrange::view(draft, *chosen, ring.as_ref()),
     };
 
+    let body_height = if focus.sub.is_some() {
+        geometry::CONTROLS.height
+    } else {
+        shape.height
+    };
+
     Rectangle::new()
         .width(shape.width)
-        .height(shape.height)
+        .height(body_height)
         .padding(INSET)
         .align_child(Start, Start)
         .child(content)
@@ -173,7 +200,17 @@ pub fn surface(
 // every target of `focus`'s level, read now
 fn targets(focus: &Focus) -> Vec<Vec<(At, f32)>> {
     let has_media = modules::on("media") && Playback::read().shown.is_some();
-    focus.grid(rows(focus.sub.as_ref()), sharing().is_some(), has_media)
+    let has_lock = modules::on("lock");
+    let has_notifs = modules::on("notifications")
+        && *Daemon::read() == Daemon::Running
+        && !Notifications::read().list().is_empty();
+    focus.grid(
+        rows(focus.sub.as_ref()),
+        sharing().is_some(),
+        has_media,
+        has_lock,
+        has_notifs,
+    )
 }
 
 /*
@@ -1444,6 +1481,371 @@ fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bo
     }
 }
 
+fn armed_ending(now: Instant) -> Option<Ending> {
+    let mut armed = ARMED_POWER.lock().unwrap_or_else(|e| e.into_inner());
+    match *armed {
+        Some((end, since)) if now.duration_since(since) < CONFIRM_TIMEOUT => Some(end),
+        Some(_) => {
+            *armed = None;
+            None
+        }
+        None => None,
+    }
+}
+
+fn clear_armed() {
+    if let Ok(mut armed) = ARMED_POWER.lock() {
+        *armed = None;
+    }
+}
+
+fn power_controls(ring: Option<&At>, now: Instant) -> Row {
+    let armed = armed_ending(now);
+    if armed.is_some() {
+        request_frame();
+    }
+
+    let items = power_leaves(modules::on("lock"));
+    let btn_width = (WIDTH - POWER_GAP * (items.len().saturating_sub(1)) as f32) / items.len() as f32;
+
+    let buttons = items
+        .into_iter()
+        .map(|leave| {
+            let confirming = matches!(leave, Leave::Ending(end) if armed == Some(end));
+            Box::new(power_button(
+                leave,
+                btn_width,
+                confirming,
+                ring == Some(&At::Power(leave)),
+            )) as Box<dyn Widget>
+        })
+        .collect();
+
+    Row::new(buttons).width(WIDTH).gap(POWER_GAP)
+}
+
+fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Rectangle {
+    let (icon, default_label, semantic_name) = match leave {
+        Leave::Lock => (Icon::Lock, "Lock", "lock"),
+        Leave::Sleep | Leave::Ending(Ending::Suspend) => (Icon::Moon, "Suspend", "suspend"),
+        Leave::Ending(Ending::LogOut) => (Icon::LogOut, "Log out", "log out"),
+        Leave::Ending(Ending::Restart) => (Icon::Restart, "Reboot", "reboot"),
+        Leave::Ending(Ending::PowerOff) => (Icon::Power, "Power off", "power off"),
+        Leave::Ending(Ending::Hibernate) => (Icon::Moon, "Hibernate", "hibernate"),
+    };
+    let label = if confirming { "Confirm?" } else { default_label };
+    let (fill, ink) = if confirming {
+        (theme::signals().critical, theme::island().on_primary)
+    } else {
+        (
+            theme::island().surface_container,
+            theme::island().on_surface_variant,
+        )
+    };
+
+    Rectangle::new()
+        .width(width)
+        .height(POWER_HEIGHT)
+        .radius(POWER_HEIGHT / 2.0)
+        .fill(fill)
+        .align_child(Center, Center)
+        .border_if(ring)
+        .cursor(Cursor::Pointer)
+        .semantics(|| Semantics::new(Role::Button, semantic_name).label(label))
+        .on_click(super::on_left(move || {
+            click(Act::Press(At::Power(leave)));
+        }))
+        .child(
+            Column::new(children![
+                icon.on(16.0, ink),
+                Text::new(label)
+                    .size(theme::text::LABEL_SMALL)
+                    .color(ink)
+                    .weight(theme::text::MEDIUM)
+            ])
+            .gap(2.0)
+            .align(Center),
+        )
+}
+
+fn section_divider() -> Rectangle {
+    Rectangle::new()
+        .width(WIDTH)
+        .height(1.0)
+        .fill(theme::island().surface_container_high)
+}
+
+fn relative_time(received: SystemTime, now: SystemTime) -> String {
+    let secs = now
+        .duration_since(received)
+        .unwrap_or_default()
+        .as_secs();
+    if secs < 60 {
+        String::from("now")
+    } else if secs < 3600 {
+        format!("{}m", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}h", secs / 3600)
+    } else {
+        format!("{}d", secs / 86_400)
+    }
+}
+
+fn notif_items() -> Vec<Notification> {
+    if !modules::on("notifications") || *Daemon::read() != Daemon::Running {
+        return Vec::new();
+    }
+    let mut items = Notifications::read().list().to_vec();
+    items.sort_by_key(|n| (Reverse(n.received), Reverse(n.id)));
+    items
+}
+
+fn notif_list_height(count: usize) -> f32 {
+    if count == 0 {
+        NOTIF_EMPTY_H
+    } else {
+        let content_h = count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
+        content_h.min(NOTIF_LIST_MAX)
+    }
+}
+
+fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
+    let items = notif_items();
+    let count = items.len();
+
+    let mut left_header = children![
+        Text::new("Notifications")
+            .size(theme::text::LABEL)
+            .color(theme::island().on_surface)
+            .weight(theme::text::SEMIBOLD)
+    ];
+    if count > 0 {
+        let digits = count.to_string();
+        left_header.push(Box::new(
+            Rectangle::new()
+                .width(12.0 + 6.0 * digits.len() as f32)
+                .height(16.0)
+                .radius(8.0)
+                .fill(theme::island().surface_container_high)
+                .align_child(Center, Center)
+                .child(
+                    Text::new(digits)
+                        .size(theme::text::LABEL_SMALL)
+                        .color(theme::island().on_surface_variant)
+                        .weight(theme::text::SEMIBOLD),
+                ),
+        ));
+    }
+
+    let mut header_children: Vec<Box<dyn Widget>> = vec![Box::new(
+        Row::new(left_header).gap(6.0).align(Center),
+    )];
+
+    if count > 0 {
+        header_children.push(Box::new(
+            Rectangle::new()
+                .width(66.0)
+                .height(NOTIF_HEADER_H)
+                .radius(NOTIF_HEADER_H / 2.0)
+                .fill(theme::island().surface_container)
+                .align_child(Center, Center)
+                .border_if(ring == Some(&At::ClearNotifs))
+                .cursor(Cursor::Pointer)
+                .semantics(|| Semantics::new(Role::Button, "clear all notifications"))
+                .on_click(super::on_left(|| {
+                    click(Act::Press(At::ClearNotifs));
+                }))
+                .child(
+                    Text::new("Clear all")
+                        .size(theme::text::LABEL_SMALL)
+                        .color(theme::island().on_surface_variant)
+                        .weight(theme::text::MEDIUM),
+                ),
+        ));
+    }
+
+    let header = Row::new(header_children)
+        .width(WIDTH)
+        .height(NOTIF_HEADER_H)
+        .justify(SpaceBetween)
+        .align(Center);
+
+    let list_widget: Box<dyn Widget> = if count == 0 {
+        Box::new(
+            Rectangle::new()
+                .width(WIDTH)
+                .height(NOTIF_EMPTY_H)
+                .radius(16.0)
+                .fill(theme::island().surface_container)
+                .padding(Padding {
+                    top: 0.0,
+                    right: 14.0,
+                    bottom: 0.0,
+                    left: 14.0,
+                })
+                .align_child(Start, Center)
+                .child(
+                    Row::new(children![
+                        Icon::Bell.on(16.0, theme::island().on_surface_variant),
+                        Text::new("No notifications")
+                            .size(theme::text::LABEL_SMALL)
+                            .color(theme::island().on_surface_variant)
+                            .weight(theme::text::MEDIUM)
+                    ])
+                    .gap(10.0)
+                    .align(Center),
+                ),
+        )
+    } else {
+        let now_sys = SystemTime::now();
+        let content_h =
+            count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
+        let viewport_h = content_h.min(NOTIF_LIST_MAX);
+        let most = (content_h - viewport_h).max(0.0);
+        let clamped_offset = notif_offset.clamp(0.0, most);
+
+        let rows: Vec<Box<dyn Widget>> = items
+            .iter()
+            .map(|n| Box::new(notif_row(n, now_sys)) as Box<dyn Widget>)
+            .collect();
+
+        let viewport = Rectangle::new()
+            .width(WIDTH)
+            .height(viewport_h)
+            .clip()
+            .align_child(Start, Start)
+            .on_scroll(move |Scroll { y, .. }| scroll_notifs(y, most))
+            .child(
+                Rectangle::new()
+                    .width(WIDTH)
+                    .height(content_h)
+                    .align_child(Start, Start)
+                    .translate(0.0, -clamped_offset)
+                    .child(Column::new(rows).width(WIDTH).gap(NOTIF_ROW_GAP)),
+            );
+
+        let mut layers = children![viewport];
+        if most > 0.0 {
+            let bar_len = (viewport_h * viewport_h / content_h).max(24.0);
+            let bar_y = (viewport_h - bar_len) * clamped_offset / most;
+            layers.push(Box::new(
+                Rectangle::new()
+                    .width(3.0)
+                    .height(bar_len)
+                    .radius(radius::HAIRLINE)
+                    .fill(theme::island().surface_container_high)
+                    .translate(WIDTH - 4.0, bar_y),
+            ));
+        }
+
+        Box::new(Stack::new(layers).width(WIDTH).height(viewport_h))
+    };
+
+    Column::new(children![header, list_widget])
+        .width(WIDTH)
+        .gap(GAP)
+}
+
+fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
+    let id = n.id;
+    let toast = notifications::toast(n);
+    let app = if toast.app.is_empty() {
+        "Notification"
+    } else {
+        toast.app.as_str()
+    };
+    let time = relative_time(n.received, now_sys);
+    let summary = if toast.summary.is_empty() {
+        app
+    } else {
+        toast.summary.as_str()
+    };
+
+    let text_w = WIDTH - 20.0 - 32.0 - 10.0 - 26.0 - 8.0;
+    let mut lines = children![
+        Row::new(children![
+            Text::new(app)
+                .size(theme::text::LABEL_SMALL)
+                .color(theme::island().on_surface_variant)
+                .weight(theme::text::MEDIUM)
+                .elide(),
+            Text::new(time)
+                .size(theme::text::LABEL_SMALL)
+                .color(theme::island().on_surface_variant)
+                .weight(theme::text::MEDIUM)
+        ])
+        .width(text_w)
+        .justify(SpaceBetween)
+        .align(Center),
+        Text::new(summary)
+            .size(theme::text::LABEL)
+            .color(theme::island().on_surface)
+            .weight(theme::text::SEMIBOLD)
+            .elide()
+    ];
+
+    let body_preview: String = toast
+        .body
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !body_preview.is_empty() {
+        lines.push(Box::new(
+            Text::new(body_preview)
+                .size(theme::text::LABEL_SMALL)
+                .color(theme::island().on_surface_variant)
+                .weight(theme::text::MEDIUM)
+                .elide(),
+        ));
+    }
+
+    let dismiss_btn = Rectangle::new()
+        .width(26.0)
+        .height(26.0)
+        .radius(13.0)
+        .align_child(Center, Center)
+        .cursor(Cursor::Pointer)
+        .semantics(|| Semantics::new(Role::Button, "dismiss notification"))
+        .on_click(super::on_left(move || {
+            Notifications::dismiss(id);
+        }))
+        .child(Icon::Dismiss.on(16.0, theme::island().on_surface_variant));
+
+    Rectangle::new()
+        .width(WIDTH)
+        .height(NOTIF_ROW_H)
+        .radius(14.0)
+        .fill(theme::island().surface_container)
+        .padding(Padding {
+            top: 8.0,
+            right: 10.0,
+            bottom: 8.0,
+            left: 10.0,
+        })
+        .align_child(Start, Center)
+        .cursor(Cursor::Pointer)
+        .on_click(super::on_left(move || {
+            Notifications::click(id);
+        }))
+        .child(
+            Row::new(children![
+                view::toast_tile(&toast, 32.0, 9.0, &theme::island()),
+                Column::new(lines).width(text_w).gap(1.0),
+                dismiss_btn
+            ])
+            .width(WIDTH - 20.0)
+            .gap(8.0)
+            .align(Center),
+        )
+}
+
+fn scroll_notifs(lines: f32, most: f32) {
+    let visit = IslandService::read().visit();
+    let mut focus = Focus::read().of(visit, false).hidden();
+    focus.notif_offset = (focus.notif_offset.clamp(0.0, most) + lines * NOTIF_WHEEL).clamp(0.0, most);
+    set(focus);
+}
+
 /*
  * a key while this island shows the Surface; false for one it does not use, which the window's own
  * keys then get, like Escape at the top level, which closes the island. The first key only shows
@@ -1770,6 +2172,33 @@ fn press(focus: Focus, at: At, visit: u64, monitor: Option<&str>) -> Focus {
 
             None
         }
+        At::Power(leave) => {
+            let now = Instant::now();
+            match leave {
+                Leave::Lock | Leave::Sleep => {
+                    clear_armed();
+                    let _ = session::request(leave);
+                }
+                Leave::Ending(end) => {
+                    if armed_ending(now) == Some(end) {
+                        clear_armed();
+                        let _ = session::execute_immediate(end);
+                    } else {
+                        if let Ok(mut armed) = ARMED_POWER.lock() {
+                            *armed = Some((end, now));
+                        }
+                        request_frame();
+                    }
+                }
+            }
+            return focus;
+        }
+        At::ClearNotifs => {
+            Notifications::clear();
+            let mut focus = focus;
+            focus.notif_offset = 0.0;
+            return focus;
+        }
         At::Back => return focus.out(),
         At::Radio if focus.sub == Some(Subsurface::Bluetooth) => {
             self::bluetooth(&Adapter::read()).press
@@ -1910,14 +2339,16 @@ fn set(focus: Focus) {
     store(focus);
 }
 
-// clears any Wi-Fi password draft once Controls closes or the session locks
+// clears any Wi-Fi password draft or armed power confirmation once Controls closes or the session locks
 pub fn follow() {
+    fit();
     let close_password =
         IslandService::read().surface() != Some(Surface::Controls) || crate::lock::holds();
     if !close_password {
         return;
     }
 
+    clear_armed();
     let mut focus = Focus::write();
     if matches!(focus.sub, Some(Subsurface::Password { .. })) {
         *focus = Focus::default();
@@ -1926,6 +2357,41 @@ pub fn follow() {
     } else {
         focus.quiet();
     }
+}
+
+pub fn fit() {
+    let _ordered = super::fitting();
+    let sub = {
+        let visit = IslandService::read().visit();
+        Focus::read().of(visit, false).sub
+    };
+    let height = if sub.is_some() {
+        geometry::CONTROLS.height
+    } else {
+        let has_media = modules::on("media") && Playback::read().shown.is_some();
+        let media_h = if has_media { 60.0 } else { 44.0 };
+        let notif_h = notif_list_height(notif_items().len());
+        2.0 * INSET
+            + HEADER
+            + SWITCH
+            + SWITCH
+            + media_h
+            + (2.0 * TARGET + LEVEL_GAP)
+            + TRACK
+            + POWER_HEIGHT
+            + 1.0
+            + NOTIF_HEADER_H
+            + notif_h
+            + 9.0 * GAP
+    };
+    super::ask(Surface::Controls, height, None);
+}
+
+pub fn start() {
+    service::watch::<Notifications>(fit);
+    service::watch::<Daemon>(fit);
+    service::watch::<Playback>(fit);
+    fit();
 }
 
 #[cfg(test)]

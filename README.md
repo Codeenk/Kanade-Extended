@@ -15,6 +15,8 @@
   - **Row 2 (4-Column Strip)**: Evenly distributed **Caffeine**, **Do Not Disturb**, **Night Light**, and **Capture** toggles (with the redundant Power Profile tile removed).
   - **Row 3 (Embedded Media Controls)**: Compact MPRIS player card with album art, ellipsized title/artist, Previous / Play-Pause / Next buttons, and an accent-tinted seekable progress bar (collapses to a single-line `No media playing` row when idle).
   - **Rows 4–6**: Full-width Volume slider (with Audio mixer sub-surface), Brightness slider, and `Power Saver | Balanced | Performance` segmented bar.
+  - **Row 7 (Power Controls)**: Full-width 5-button row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) wired to Kanade's native `Session` service, with 4-second `"Confirm?"` two-click safety on destructive actions.
+  - **Row 8 (Embedded Notification Viewer)**: Inline scrollable notification history (`200 px` max height, newest first) with app icon/name, summary, ellipsized body preview, relative timestamp, per-notification `×` dismiss, **Clear all** action, and a compact `"No notifications"` empty state.
 - **Unified Hover & Click Behavior**: Hovering (`150 ms` hover-intent delay) or clicking the resting notch directly expands the unified **Controls** surface; clicking outside or pressing `Escape` retracts cleanly with a `350 ms` cooldown so pointer-leave never re-triggers it.
 - **Pitch Pure Black Finish**: `finish = "tinted-solid"` renders a pure `#000000` notch and Control Center surface with neutral dark-charcoal inner cards (`#141416`).
 - **Lean Rust + Vulkan Footprint**: Draws only when content changes (`~85–95 MiB` RSS) with zero QML/JS runtime overhead.
