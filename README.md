@@ -21,9 +21,11 @@
 
 ---
 
-## Screenshots
+## Demo & Screenshots
 
-Drop your screenshots into [`assets/screenshots/`](assets/screenshots/):
+<p align="center">
+  <video src="https://github.com/Codeenk/Kanade-Extended/raw/main/assets/demo.mp4" controls muted autoplay loop width="100%"></video>
+</p>
 
 | Resting Flush Notch (`28 px` Reserved) | Expanded Unified Control Center |
 | :---: | :---: |
