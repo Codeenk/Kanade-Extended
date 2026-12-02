@@ -53,7 +53,7 @@ impl Canvas {
 }
 
 // gap between the edge of the screen the body hangs from and the body, and beside it at a side
-pub const TOP: f32 = 8.0;
+pub const TOP: f32 = 0.0;
 
 // where along a top or bottom edge the canvas and the body in it sit
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -171,17 +171,17 @@ pub const fn split(hang: Hang) -> Shape {
 // the pointer counts as on the body this far outside it, so grazing an edge does not flicker
 pub const HOVER_PADDING: f32 = 8.0;
 
-// starting values; the small forms are pills, radius half the height
+// starting values; the small forms are flush-top dropping notches
 pub const REST: Shape = Shape {
     width: 150.0,
-    height: 32.0,
-    radius: 16.0,
+    height: 28.0,
+    radius: 14.0,
 };
 
 pub const COMPACT: Shape = Shape {
     width: 220.0,
-    height: 38.0,
-    radius: 19.0,
+    height: 28.0,
+    radius: 14.0,
 };
 
 /*
@@ -190,8 +190,8 @@ pub const COMPACT: Shape = Shape {
  */
 pub const SPLIT: Shape = Shape {
     width: 300.0,
-    height: 38.0,
-    radius: 19.0,
+    height: 28.0,
+    radius: 14.0,
 };
 
 // the trailing segment, inset in the body's round end like a Satellite grown into it
@@ -381,8 +381,8 @@ pub const UPRIGHT_TRAY: Shape = upright_tray(TRAY_SLOTS, TimePeek::ALL);
 
 pub const CONTROLS: Shape = Shape {
     width: 440.0,
-    height: 330.0,
-    radius: 32.0,
+    height: 358.0,
+    radius: 24.0,
 };
 
 // the Surfaces of one row of tiles or a reading with pills (Session, Timer, Capture, Window): as wide as

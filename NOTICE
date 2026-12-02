@@ -1,2 +1,13 @@
 Kanade
 Copyright 2026 0x1d1e
+
+Kanade-Extended
+Modified 2026 — Fork of 0x1d1e/kanade (with runtime derived from MystiaFin/amane).
+Licensed under the Apache License, Version 2.0.
+
+Modifications in Kanade-Extended:
+- Flush top-edge MacBook-style dropping notch geometry (margin_top = 0, flat top corners, rounded bottom corners, no top stroke)
+- Fixed Niri layer-shell exclusive_zone locked to collapsed notch height (28 px)
+- Symmetrical unified Control Center (50/50 Wi-Fi & Bluetooth, 4-column quick-toggle strip, embedded MPRIS Media Controls)
+- Unified Island hover (~150 ms) & click-to-open Controls behavior with outside-click / Escape retraction cooldown
+- Pitch pure black (#000000) surface finish mode for TintedSolid

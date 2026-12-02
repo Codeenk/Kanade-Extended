@@ -65,10 +65,12 @@ pub(super) fn surface(
             island.dnd(),
         )),
         Surface::Controls => Some(surfaces::controls::surface(
+            monitor,
             open,
             island.visit(),
             island.held(monitor),
             modules::on("notifications").then(|| island.dnd()),
+            now,
         )),
         Surface::Launcher => Some(surfaces::launcher::surface(
             monitor,

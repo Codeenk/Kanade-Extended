@@ -1,2 +1,7 @@
 /target
 /docs/prototypes/
+*.bak
+*.bak.*
+*.log
+*.tmp
+.DS_Store

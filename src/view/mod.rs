@@ -38,7 +38,7 @@ mod forms;
 mod hud;
 mod input;
 mod live;
-mod media;
+pub(crate) mod media;
 mod rest;
 mod satellites;
 mod shape;
@@ -165,11 +165,17 @@ pub fn reserved() -> f32 {
         .flatten()
         .map_or(0.0, |extent| extent.depth);
 
+    let island_reach = if place.anchor.hang().edge == geometry::Edge::Top {
+        geometry::REST.height
+    } else {
+        geometry::rest_reach(place.anchor.hang(), SATELLITES) + geometry::TOP
+    };
+
     reservation_depth(
         island_visible,
         place.reserve,
         dock_can_reserve,
-        geometry::rest_reach(place.anchor.hang(), SATELLITES) + geometry::TOP,
+        island_reach,
         dock_reach,
         merge::apart(),
     )
@@ -358,7 +364,8 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
     let nothing = || Box::new(Rectangle::new().width(0.0).height(0.0)) as Box<dyn Widget>;
     let canvas_at = |layers| in_canvas(shell.as_ref().map(|_| origin), canvas, layers);
 
-    let pane = match body_pane(pane_body, body_rect, shape.radius, plate.is_some()) {
+    let flat_top = hang.edge == geometry::Edge::Top;
+    let pane = match body_pane(pane_body, body_rect, shape.radius, flat_top, plate.is_some()) {
         Pane::United(united) => united,
         Pane::Under(under) => canvas_at(vec![Box::new(
             Rectangle::new()
@@ -384,7 +391,10 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
     let mut body = Rectangle::new()
         .width(body_rect.width)
         .height(body_rect.height)
-        .radius(shape.radius)
+        .radius_top_left(if flat_top { 0.0 } else { shape.radius })
+        .radius_top_right(if flat_top { 0.0 } else { shape.radius })
+        .radius_bottom_left(shape.radius)
+        .radius_bottom_right(shape.radius)
         .continuous()
         .clip()
         .align_child(Start, Start)
@@ -726,12 +736,19 @@ enum Pane {
  * merged, one pane under both the Island's body and the Dock's plate, in the window's
  * coordinates, which cuts its fill to the two united; the body then has none of its own
  */
-fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, merged: bool) -> Pane {
+fn body_pane(
+    pane_body: pane::Body,
+    body: Rect,
+    radius: f32,
+    flat_top: bool,
+    merged: bool,
+) -> Pane {
     if !merged {
         return Pane::Under(Box::new(pane::layer(pane::Pane {
             width: body.width,
             height: body.height,
             radius,
+            flat_top,
             united: None,
         })));
     }
@@ -748,6 +765,7 @@ fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, merged: bool) -> Pa
                 width,
                 height,
                 radius,
+                flat_top,
                 united: Some(scene::within(pane_body, (x, y))),
             })),
     ))

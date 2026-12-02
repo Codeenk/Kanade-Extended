@@ -456,11 +456,8 @@ impl Presentations {
      * its own Surface, else Controls, where a Kind without one has its control. None while that is
      * withheld too
      */
-    fn clicked(&self, id: Option<&Id>) -> Option<Surface> {
-        id.and_then(|id| Surface::own(id.kind()))
-            .into_iter()
-            .chain([Surface::Controls])
-            .find(|&surface| self.offers(surface))
+    fn clicked(&self, _id: Option<&Id>) -> Option<Surface> {
+        self.offers(Surface::Controls).then_some(Surface::Controls)
     }
 
     pub fn get(&self, monitor: &str) -> Presentation {
@@ -620,7 +617,11 @@ impl Presentations {
             (Input::Collapse | Input::Unhover, Presentation::Tray(_)) if !island.held_peek => {
                 island.raise(None)
             }
-            (Input::Hover(_), Presentation::Rest) => island.raise(Some(Raised::Tray)),
+            (Input::Hover(_), Presentation::Rest | Presentation::Compact | Presentation::Split) => {
+                if !auth_open && self.offers(Surface::Controls) {
+                    self.expand(monitor, Surface::Controls);
+                }
+            }
 
             // a pinned Peek waits for Escape or another right click, not for the pointer.
             // A hold's Peek waits for `peek up`
@@ -641,10 +642,7 @@ impl Presentations {
             }
             (Input::Release, _) if island.held_peek => island.raise(None),
 
-            // only an island with a primary has a larger small form to peek into
-            (Input::Hover(segment), Presentation::Compact | Presentation::Split) => {
-                island.peek(segment);
-            }
+            // Compact/Split hover handled above by opening Controls directly
 
             // right click raises to what the pointer would and pins it: a Peek, or at Rest what a click opens
             (Input::RightClick(segment), Presentation::Compact | Presentation::Split) => {

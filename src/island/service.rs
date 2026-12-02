@@ -25,8 +25,8 @@ const EXPAND: Duration = Duration::from_millis(144);
 const SURFACE_CHANGE: Duration = Duration::from_millis(176);
 const COLLAPSE: Duration = Duration::from_millis(144);
 
-// a pointer resting on a Compact island for 100-140 ms peeks
-const HOVER_DELAY: Duration = Duration::from_millis(120);
+// a pointer resting on the island for ~150 ms opens Controls
+const HOVER_DELAY: Duration = Duration::from_millis(150);
 
 // pointer out collapses after 200-300 ms, back in before that keeps the island open
 const GRACE: Duration = Duration::from_millis(250);
@@ -240,8 +240,11 @@ struct Island {
     // the segment of the body under the pointer, the one a hover, click or right click acts on
     segment: Segment,
 
-    // what the pointer started: a Peek after the hover delay, or a collapse after the grace
+    // what the pointer started: Controls after the hover delay, or a collapse after the grace
     due: Option<Due>,
+
+    // brief cooldown after collapse so leaving the retracted surface does not re-trigger hover
+    hover_cooldown_until: Option<Instant>,
 }
 
 // a toplevel to focus again after a Surface that took the keyboard collapses
@@ -1505,6 +1508,9 @@ impl IslandService {
         if input.decides() && island.due.take().is_some() {
             nudge();
         }
+        if matches!(input, Input::Collapse | Input::Preempt) {
+            island.hover_cooldown_until = Some(now + Duration::from_millis(350));
+        }
 
         let was = self.expanded_on().map(str::to_owned);
         self.presentations.input(monitor, input);
@@ -1684,8 +1690,14 @@ impl IslandService {
         island.armed = inside;
         island.under = None;
 
+        let cooling_down = island
+            .hover_cooldown_until
+            .is_some_and(|until| now < until);
+
         let due = match (inside, presentation) {
-            (true, Presentation::Rest | Presentation::Compact | Presentation::Split) if peeks => {
+            (true, Presentation::Rest | Presentation::Compact | Presentation::Split)
+                if peeks && !cooling_down =>
+            {
                 Some((hover, Input::Hover(island.segment)))
             }
             (false, Presentation::Peek) if !pinned => Some((grace, Input::Unhover)),

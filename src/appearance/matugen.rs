@@ -133,12 +133,21 @@ pub fn island_roles(finish: Finish) -> ThemeRoles {
         finish => finish,
     };
 
-    match (Generated::read().palettes, finish) {
+    let mut roles = match (Generated::read().palettes, finish) {
         (Some(palettes), Finish::TintedSolid | Finish::Blur) => palettes.island,
         (Some(palettes), Finish::Paper) => palettes.paper,
         (None, Finish::TintedSolid | Finish::Blur) => SLATE[0],
         (None, Finish::Paper) => SLATE[1],
+    };
+
+    if finish == Finish::TintedSolid {
+        roles.surface = kanade_runtime::Color::rgb(0, 0, 0);
+        roles.surface_container = kanade_runtime::Color::rgb(20, 20, 22);
+        roles.surface_container_high = kanade_runtime::Color::rgb(34, 34, 38);
+        roles.outline = kanade_runtime::Color::rgba(255, 255, 255, 28);
     }
+
+    roles
 }
 
 pub fn tone_changed(tone: Tone) {

@@ -247,6 +247,7 @@ pub fn fits(list: &[Placed]) -> bool {
 }
 
 // the rows that show: what does not fit the Surface is left out
+#[allow(dead_code)]
 pub fn rows(list: &[Placed]) -> Vec<Vec<Placed>> {
     let mut rows = pack(list);
 

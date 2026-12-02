@@ -17,12 +17,14 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 use crate::sources::brightness::Brightness;
+use crate::sources::media::{self, Control};
+use crate::sources::playback::Playback;
 use crate::sources::pulse::Audio;
 use kanade_runtime::service::Service;
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Center, Color, Column, Cursor, End, Key, Padding, Parent, Rectangle, Row, Scroll, Start, Text,
-    Widget, children,
+    Center, Color, Column, Cursor, End, Key, Padding, Parent, Rectangle, Row, Scroll, Start,
+    Text, Widget, children, request_frame,
 };
 
 use self::focus::{Act, At, Focus, Subsurface};
@@ -53,7 +55,7 @@ use crate::sources::system::Radio;
 use crate::sources::wifi::{self as wireless, Failure, Join, Link, Networks, Security};
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, DISABLED};
-use crate::tiles::{self, Placed, Size, Tile};
+use crate::tiles::{self, Placed, Tile};
 use crate::view::{bar, rise};
 
 mod arrange;
@@ -97,7 +99,18 @@ const TRACK_INSET: f32 = (TRACK - TARGET) / 2.0;
  * is off, since nothing heeds it then. `open` says the Surface is open rather than fading out, so
  * only then does the ring show
  */
-pub fn surface(open: bool, visit: u64, held: bool, dnd: Option<bool>) -> Rectangle {
+pub fn surface(
+    monitor: &str,
+    open: bool,
+    visit: u64,
+    held: bool,
+    dnd: Option<bool>,
+    now: Instant,
+) -> Rectangle {
+    if open && modules::on("media") {
+        media::watch();
+    }
+
     let shape = geometry::CONTROLS;
     let focus = Focus::read().of(visit, held);
 
@@ -108,9 +121,11 @@ pub fn surface(open: bool, visit: u64, held: bool, dnd: Option<bool>) -> Rectang
     let content = match &focus.sub {
         None => Column::new(children![
             rise(0, header(ring.as_ref())),
-            rise(1, switches(dnd, ring.as_ref())),
-            rise(2, levels(ring.as_ref())),
-            rise(3, profiles(ring.as_ref()))
+            rise(1, primary_radios(ring.as_ref())),
+            rise(2, quick_toggles(monitor, dnd, ring.as_ref())),
+            rise(3, embedded_media(ring.as_ref(), now)),
+            rise(4, levels(ring.as_ref())),
+            rise(5, profiles(ring.as_ref()))
         ])
         .width(WIDTH)
         .gap(GAP),
@@ -157,7 +172,8 @@ pub fn surface(open: bool, visit: u64, held: bool, dnd: Option<bool>) -> Rectang
 
 // every target of `focus`'s level, read now
 fn targets(focus: &Focus) -> Vec<Vec<(At, f32)>> {
-    focus.grid(rows(focus.sub.as_ref()), sharing().is_some())
+    let has_media = modules::on("media") && Playback::read().shown.is_some();
+    focus.grid(rows(focus.sub.as_ref()), sharing().is_some(), has_media)
 }
 
 /*
@@ -176,6 +192,7 @@ fn sharing() -> Option<BTreeSet<u64>> {
  * whether a tile has a place now: Focus needs its Module, the charge limit a battery that supports
  * it. The rest keep their place, faded, when they cannot act
  */
+#[allow(dead_code)]
 fn visible(tile: Tile) -> bool {
     match tile {
         Tile::Focus => modules::on("focus"),
@@ -186,6 +203,7 @@ fn visible(tile: Tile) -> bool {
 }
 
 // the tiles that show, in the rows `controls.tiles` packs them into
+#[allow(dead_code)]
 fn layout() -> Vec<Vec<Placed>> {
     let list: Vec<Placed> = config::get()
         .tiles
@@ -197,41 +215,33 @@ fn layout() -> Vec<Vec<Placed>> {
     tiles::rows(&list)
 }
 
-// the targets of the tiles' rows, at the middle of where `switches` draws each
+// the targets of the symmetrical top-level tiles: Row 1 (50/50 Wi-Fi + Bluetooth), Row 2 (4 quick toggles)
 fn tile_rows() -> Vec<Vec<(At, f32)>> {
-    layout()
-        .iter()
-        .map(|row| {
-            let widths = tiles::widths(row, WIDTH, SWITCH_GAP, SWITCH);
-            let mut targets = Vec::new();
-            let mut left = 0.0;
+    let radio_w = (WIDTH - SWITCH_GAP) / 2.0;
+    let wifi_knob = (KNOB_INSET + KNOB / 2.0) / WIDTH;
+    let wifi_body = ((KNOB_INSET + KNOB + radio_w) / 2.0) / WIDTH;
+    let bt_left = radio_w + SWITCH_GAP;
+    let bt_knob = (bt_left + KNOB_INSET + KNOB / 2.0) / WIDTH;
+    let bt_body = (bt_left + (KNOB_INSET + KNOB + radio_w) / 2.0) / WIDTH;
 
-            for (placed, width) in row.iter().zip(widths) {
-                let at = |across: f32| (left + across) / WIDTH;
-
-                match placed.tile {
-                    Tile::Wifi | Tile::Bluetooth => {
-                        let (knob, tile) = if placed.tile == Tile::Wifi {
-                            (At::WifiSwitch, At::Wifi)
-                        } else {
-                            (At::BluetoothSwitch, At::Bluetooth)
-                        };
-
-                        targets.push((knob, at(KNOB_INSET + KNOB / 2.0)));
-                        targets.push((tile, at((KNOB_INSET + KNOB + width) / 2.0)));
-                    }
-                    tile => targets.push((target(tile), at(width / 2.0))),
-                }
-
-                left += width + SWITCH_GAP;
-            }
-
-            targets
-        })
-        .collect()
+    vec![
+        vec![
+            (At::WifiSwitch, wifi_knob),
+            (At::Wifi, wifi_body),
+            (At::BluetoothSwitch, bt_knob),
+            (At::Bluetooth, bt_body),
+        ],
+        vec![
+            (At::Caffeine, 0.125),
+            (At::Dnd, 0.375),
+            (At::NightLight, 0.625),
+            (At::Capture, 0.875),
+        ],
+    ]
 }
 
 // what the ring is on for a tile that is one target
+#[allow(dead_code)]
 fn target(tile: Tile) -> At {
     match tile {
         Tile::Wifi => At::Wifi,
@@ -404,67 +414,325 @@ fn stop(ring: bool) -> Rectangle {
 }
 
 /*
- * the tiles as `controls.tiles` arranges them: a half is a switch, a full one a switch across the
- * row, an icon a round button
+ * Row 1: equal 50/50 Wi-Fi (left) and Bluetooth (right) pills with chevron sub-surface navigation.
  */
-fn switches(dnd: Option<bool>, ring: Option<&At>) -> Column {
-    let rows = layout()
-        .into_iter()
-        .map(|row| {
-            let widths = tiles::widths(&row, WIDTH, SWITCH_GAP, SWITCH);
-            let tiles = row
-                .iter()
-                .zip(widths)
-                .filter_map(|(placed, width)| tile(placed, width, dnd, ring))
-                .collect();
-
-            Box::new(Row::new(tiles).gap(SWITCH_GAP)) as Box<dyn Widget>
-        })
-        .collect();
-
-    Column::new(rows).gap(SWITCH_GAP)
-}
-
-// one tile, none for what has no place now
-fn tile(
-    placed: &Placed,
-    width: f32,
-    dnd: Option<bool>,
-    ring: Option<&At>,
-) -> Option<Box<dyn Widget>> {
+fn primary_radios(ring: Option<&At>) -> Row {
+    let width = (WIDTH - SWITCH_GAP) / 2.0;
     let on = |at: At| ring == Some(&at);
 
-    // a radio's knob switches it, and the rest of its tile opens its sub-surface
-    let (item, knob, opens) = match placed.tile {
-        Tile::Wifi => (
-            self::wifi(&Connectivity::read()),
-            on(At::WifiSwitch),
-            Some(At::Wifi),
-        ),
-        Tile::Bluetooth => (
-            self::bluetooth(&Adapter::read()),
-            on(At::BluetoothSwitch),
-            Some(At::Bluetooth),
-        ),
-        Tile::Caffeine => (
-            self::caffeine(modules::on("caffeine").then(|| caffeine::newest().is_some())),
-            false,
-            None,
-        ),
-        Tile::Dnd => (self::dnd(dnd), false, None),
-        Tile::NightLight => (self::night_light(), false, None),
-        Tile::Focus => (self::focus(), false, None),
-        Tile::ChargeLimit => (self::charge_limit()?, false, None),
-        Tile::PowerProfile => (self::power_profile(), false, None),
+    let wifi_tile = switch(
+        self::wifi(&Connectivity::read()),
+        width,
+        on(At::WifiSwitch),
+        on(At::Wifi),
+        Some(At::Wifi),
+    );
+    let bt_tile = switch(
+        self::bluetooth(&Adapter::read()),
+        width,
+        on(At::BluetoothSwitch),
+        on(At::Bluetooth),
+        Some(At::Bluetooth),
+    );
+
+    Row::new(children![wifi_tile, bt_tile])
+        .width(WIDTH)
+        .gap(SWITCH_GAP)
+}
+
+/*
+ * Row 2: full-width 4-column quick-toggle strip (Caffeine, Do Not Disturb, Night Light, Capture).
+ */
+fn quick_toggles(monitor: &str, dnd: Option<bool>, ring: Option<&At>) -> Row {
+    let width = (WIDTH - 3.0 * SWITCH_GAP) / 4.0;
+    let on = |at: At| ring == Some(&at);
+
+    let caff = compact_toggle(
+        self::caffeine(modules::on("caffeine").then(|| caffeine::newest().is_some())),
+        "Caffeine",
+        width,
+        on(At::Caffeine),
+    );
+    let dnd_btn = compact_toggle(
+        self::dnd(dnd),
+        "DND",
+        width,
+        on(At::Dnd),
+    );
+    let night = compact_toggle(
+        self::night_light(),
+        "Night",
+        width,
+        on(At::NightLight),
+    );
+    let cap = capture_toggle(monitor, width, on(At::Capture));
+
+    Row::new(children![caff, dnd_btn, night, cap])
+        .width(WIDTH)
+        .gap(SWITCH_GAP)
+}
+
+fn compact_toggle(item: Switch, short: &'static str, width: f32, ring: bool) -> Rectangle {
+    let (fill, ink) = if item.on {
+        (theme::island().primary, theme::island().on_primary)
+    } else {
+        (
+            theme::island().surface_container,
+            theme::island().on_surface_variant,
+        )
     };
 
-    let ring = on(target(placed.tile));
+    let tile = Rectangle::new()
+        .width(width)
+        .height(SWITCH)
+        .radius(SWITCH / 2.0)
+        .fill(fill)
+        .align_child(Center, Center)
+        .border_if(ring)
+        .semantics(|| {
+            toggle(
+                Role::Toggle,
+                item.name,
+                &item.status,
+                item.on,
+                item.press.is_none(),
+            )
+        })
+        .child(
+            Column::new(children![
+                item.icon.on(18.0, ink),
+                Text::new(short)
+                    .size(theme::text::LABEL_SMALL)
+                    .color(ink)
+                    .weight(theme::text::MEDIUM)
+            ])
+            .gap(2.0)
+            .align(Center),
+        );
 
-    Some(if placed.size == Size::Icon {
-        Box::new(round(item, ring))
+    match item.press {
+        None => tile.opacity(DISABLED),
+        Some(press) => tile
+            .cursor(Cursor::Pointer)
+            .on_click(super::on_left(move || click_switch(press.clone()))),
+    }
+}
+
+fn capture_toggle(monitor: &str, width: f32, ring: bool) -> Rectangle {
+    let monitor = monitor.to_owned();
+    let available = modules::on("capture");
+    let tile = Rectangle::new()
+        .width(width)
+        .height(SWITCH)
+        .radius(SWITCH / 2.0)
+        .fill(theme::island().surface_container)
+        .align_child(Center, Center)
+        .border_if(ring)
+        .semantics(|| Semantics::new(Role::Button, "capture").disabled(!available))
+        .child(
+            Column::new(children![
+                Icon::Capture.on(18.0, theme::island().on_surface_variant),
+                Text::new("Capture")
+                    .size(theme::text::LABEL_SMALL)
+                    .color(theme::island().on_surface_variant)
+                    .weight(theme::text::MEDIUM)
+            ])
+            .gap(2.0)
+            .align(Center),
+        );
+
+    if !available {
+        return tile.opacity(DISABLED);
+    }
+
+    tile.cursor(Cursor::Pointer)
+        .on_click(super::on_left(move || {
+            hide();
+            crate::view::open(&monitor, Surface::Capture, false);
+        }))
+}
+
+/*
+ * Row 3: compact full-width embedded Media Controls wired to Kanade's MPRIS Playback state.
+ */
+fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
+    let playback = if modules::on("media") {
+        Playback::read().clone()
     } else {
-        Box::new(switch(item, width, knob, ring, opens))
-    })
+        Playback::default()
+    };
+
+    let Some(deck) = playback.shown.as_ref() else {
+        return Rectangle::new()
+            .width(WIDTH)
+            .height(44.0)
+            .radius(20.0)
+            .fill(theme::island().surface_container)
+            .padding(Padding {
+                top: 0.0,
+                right: 14.0,
+                bottom: 0.0,
+                left: 14.0,
+            })
+            .align_child(Start, Center)
+            .child(
+                Row::new(children![
+                    Icon::Music.on(16.0, theme::island().on_surface_variant),
+                    Text::new("No media playing")
+                        .size(theme::text::LABEL_SMALL)
+                        .color(theme::island().on_surface_variant)
+                        .weight(theme::text::MEDIUM)
+                ])
+                .gap(10.0)
+                .align(Center),
+            );
+    };
+
+    if !deck.track.settled(now) || !deck.accent.settled(now) {
+        request_frame();
+    }
+
+    let track = deck.track.target();
+    let accent = deck.accent.at(now);
+    let inner_w = WIDTH - 20.0;
+    let transport_w = 28.0 + 32.0 + 28.0 + 8.0;
+    let text_w = (inner_w - 40.0 - 10.0 - 10.0 - transport_w).max(80.0);
+
+    let title_text = if track.title.is_empty() {
+        "Unknown track"
+    } else {
+        track.title.as_str()
+    };
+
+    let mut meta_lines = children![
+        Text::new(title_text)
+            .size(theme::text::LABEL)
+            .color(theme::island().on_surface)
+            .weight(theme::text::SEMIBOLD)
+            .elide()
+    ];
+    if !track.artist.is_empty() {
+        meta_lines.push(Box::new(
+            Text::new(&track.artist)
+                .size(theme::text::LABEL_SMALL)
+                .color(theme::island().on_surface_variant)
+                .weight(theme::text::MEDIUM)
+                .elide(),
+        ));
+    }
+
+    let prev = media_btn(
+        Icon::Previous,
+        28.0,
+        None,
+        deck.can_previous.then(|| Control::Previous(deck.name.clone())),
+        ring == Some(&At::MediaPrev),
+    );
+    let play = media_btn(
+        if track.playing { Icon::Pause } else { Icon::Play },
+        32.0,
+        Some(theme::island().primary),
+        if track.playing {
+            deck.can_pause.then(|| Control::Pause(deck.name.clone()))
+        } else {
+            deck.can_play.then(|| Control::Play(deck.name.clone()))
+        },
+        ring == Some(&At::MediaPlay),
+    );
+    let next = media_btn(
+        Icon::Next,
+        28.0,
+        None,
+        deck.can_next.then(|| Control::Next(deck.name.clone())),
+        ring == Some(&At::MediaNext),
+    );
+
+    let top_row = Row::new(children![
+        crate::view::media::art(track, 40.0, 10.0),
+        Column::new(meta_lines).width(text_w).gap(2.0),
+        Row::new(children![prev, play, next]).gap(4.0).align(Center),
+    ])
+    .width(inner_w)
+    .gap(10.0)
+    .align(Center);
+
+    let fraction = deck.timeline.fraction(now);
+    let progress_bar = bar(inner_w, fraction, accent);
+    let progress = if deck.can_seek && !deck.timeline.length.is_zero() {
+        let name = deck.name.clone();
+        let length = deck.timeline.length;
+        Rectangle::new()
+            .width(inner_w)
+            .height(10.0)
+            .align_child(Start, Center)
+            .cursor(Cursor::Pointer)
+            .on_drag(move |point| {
+                crate::view::claim();
+                hide();
+                let frac = (point.x / inner_w).clamp(0.0, 1.0);
+                media::seek(name.clone(), length.mul_f64(f64::from(frac)));
+            })
+            .child(progress_bar)
+    } else {
+        Rectangle::new()
+            .width(inner_w)
+            .height(10.0)
+            .align_child(Start, Center)
+            .child(progress_bar)
+    };
+
+    Rectangle::new()
+        .width(WIDTH)
+        .height(74.0)
+        .radius(20.0)
+        .fill(theme::island().surface_container)
+        .padding(Padding {
+            top: 10.0,
+            right: 10.0,
+            bottom: 8.0,
+            left: 10.0,
+        })
+        .child(
+            Column::new(children![top_row, progress])
+                .width(inner_w)
+                .gap(6.0),
+        )
+}
+
+fn media_btn(
+    glyph: Icon,
+    side: f32,
+    fill: Option<Color>,
+    control: Option<Control>,
+    ring: bool,
+) -> Rectangle {
+    let ink = if fill.is_some() {
+        theme::island().on_primary
+    } else {
+        theme::island().on_surface
+    };
+
+    let mut btn = Rectangle::new()
+        .width(side)
+        .height(side)
+        .radius(side / 2.0)
+        .align_child(Center, Center)
+        .border_if(ring)
+        .child(glyph.on(15.0, ink));
+
+    if let Some(fill) = fill {
+        btn = btn.fill(fill);
+    }
+
+    match control {
+        Some(ctrl) => btn
+            .cursor(Cursor::Pointer)
+            .on_click(super::on_left(move || {
+                hide();
+                media::control(ctrl.clone());
+            })),
+        None => btn.opacity(DISABLED),
+    }
 }
 
 // one switch, as the Surface draws it
@@ -632,6 +900,7 @@ fn night_light() -> Switch {
 }
 
 // on while Focus holds what it turned on
+#[allow(dead_code)]
 fn focus() -> Switch {
     let on = quiet::Quiet::read().on;
 
@@ -645,6 +914,7 @@ fn focus() -> Switch {
 }
 
 // a switch as a round button, filled while on, faded and not pressable while unavailable
+#[allow(dead_code)]
 fn round(item: Switch, ring: bool) -> Rectangle {
     let (fill, ink) = if item.on {
         (theme::island().primary, theme::island().on_primary)
@@ -1213,7 +1483,7 @@ pub fn key(monitor: &str, key: Key) -> bool {
     };
 
     let focus = match act {
-        Some(act) => self::act(focus, act, visit),
+        Some(act) => self::act(focus, act, visit, Some(monitor)),
         None => focus,
     };
 
@@ -1284,7 +1554,7 @@ fn click(act: Act) {
     let visit = hide();
     let focus = Focus::read().of(visit, false);
 
-    set(self::act(focus, act, visit));
+    set(self::act(focus, act, visit, None));
 }
 
 // hides the ring, giving the visit it hid in
@@ -1333,9 +1603,9 @@ fn settled(mut focus: Focus, grid: &[Vec<(At, f32)>]) -> Focus {
 }
 
 // what a key or click asks for done, giving where that leaves the focus
-fn act(focus: Focus, act: Act, visit: u64) -> Focus {
+fn act(focus: Focus, act: Act, visit: u64, monitor: Option<&str>) -> Focus {
     match act {
-        Act::Press(at) => press(focus, at, visit),
+        Act::Press(at) => press(focus, at, visit, monitor),
         Act::Adjust(at, lines) => {
             let slider = match at {
                 At::Speaker => Some(Slider::Speaker),
@@ -1359,7 +1629,7 @@ fn act(focus: Focus, act: Act, visit: u64) -> Focus {
  * what pressing `at` does, read now, so the keyboard does what a click on the same target would.
  * What is unavailable does nothing
  */
-fn press(focus: Focus, at: At, visit: u64) -> Focus {
+fn press(focus: Focus, at: At, visit: u64, monitor: Option<&str>) -> Focus {
     let switched = match at {
         At::Stop => {
             if let Some(sessions) = sharing() {
@@ -1382,6 +1652,43 @@ fn press(focus: Focus, at: At, visit: u64) -> Focus {
         At::ChargeLimit => charge_limit().and_then(|limit| limit.press),
         At::PowerProfile => power_profile().press,
         At::Focus => modules::on("focus").then_some(Press::Focus),
+        At::Capture => {
+            if modules::on("capture")
+                && let Some(monitor) = monitor
+            {
+                crate::view::open(monitor, Surface::Capture, false);
+            }
+            return focus;
+        }
+        At::MediaPrev => {
+            if let Some(deck) = Playback::read().shown.as_ref()
+                && deck.can_previous
+            {
+                media::control(Control::Previous(deck.name.clone()));
+            }
+            return focus;
+        }
+        At::MediaPlay => {
+            if let Some(deck) = Playback::read().shown.as_ref() {
+                let ctrl = if deck.track.target().playing {
+                    deck.can_pause.then(|| Control::Pause(deck.name.clone()))
+                } else {
+                    deck.can_play.then(|| Control::Play(deck.name.clone()))
+                };
+                if let Some(ctrl) = ctrl {
+                    media::control(ctrl);
+                }
+            }
+            return focus;
+        }
+        At::MediaNext => {
+            if let Some(deck) = Playback::read().shown.as_ref()
+                && deck.can_next
+            {
+                media::control(Control::Next(deck.name.clone()));
+            }
+            return focus;
+        }
         At::Edit => return focus.arrange(config::get().tiles.clone()),
         At::Pick(_)
         | At::Earlier

@@ -51,9 +51,16 @@ pub enum At {
     Caffeine,
     Dnd,
     NightLight,
+    #[allow(dead_code)]
     ChargeLimit,
+    #[allow(dead_code)]
     PowerProfile,
+    #[allow(dead_code)]
     Focus,
+    Capture,
+    MediaPrev,
+    MediaPlay,
+    MediaNext,
     Speaker,
 
     // the chevron at the end of the speaker's level, which opens the Audio sub-surface
@@ -148,9 +155,14 @@ impl Service for Focus {
  * Up and Down go to the nearest one. `rows` are a sub-surface's, top first, under its header, or at
  * the top level the tiles'; `stop` says a cast can be stopped
  */
-fn grid(sub: Option<&Subsurface>, rows: Vec<Vec<(At, f32)>>, stop: bool) -> Vec<Vec<(At, f32)>> {
+fn grid(
+    sub: Option<&Subsurface>,
+    rows: Vec<Vec<(At, f32)>>,
+    stop: bool,
+    has_media: bool,
+) -> Vec<Vec<(At, f32)>> {
     match sub {
-        // `rows` are the tiles' rows, then the sliders and the profiles
+        // `rows` are the tiles' rows, then optional embedded media, sliders, and profiles
         None => {
             let mut grid = Vec::new();
 
@@ -164,6 +176,13 @@ fn grid(sub: Option<&Subsurface>, rows: Vec<Vec<(At, f32)>>, stop: bool) -> Vec<
             header.push((At::Edit, 0.99));
             grid.push(header);
             grid.extend(rows);
+            if has_media {
+                grid.push(vec![
+                    (At::MediaPrev, 0.74),
+                    (At::MediaPlay, 0.85),
+                    (At::MediaNext, 0.96),
+                ]);
+            }
             grid.extend([
                 vec![(At::Speaker, 0.45), (At::Audio, 0.97)],
                 vec![(At::Brightness, 0.5)],
@@ -209,8 +228,8 @@ impl Focus {
      * the targets of the level this focus is on. Taken from the focus itself, never a stored one,
      * which may be an earlier visit's sub-surface while this visit starts at the top level
      */
-    pub fn grid(&self, rows: Vec<Vec<(At, f32)>>, stop: bool) -> Vec<Vec<(At, f32)>> {
-        grid(self.sub.as_ref(), rows, stop)
+    pub fn grid(&self, rows: Vec<Vec<(At, f32)>>, stop: bool, has_media: bool) -> Vec<Vec<(At, f32)>> {
+        grid(self.sub.as_ref(), rows, stop, has_media)
     }
 
     // a listing sub-surface: its header, then rows that scroll

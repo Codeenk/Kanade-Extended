@@ -16,6 +16,10 @@
 
 // Shared with shell clips, blur spans, Satellite joins and shadows.
 fn rounded(p: vec2<f32>, half: vec2<f32>, r: f32) -> f32 {
+    if values[0].y > 0.5 && p.y < 0.0 {
+        let q = abs(p) - half;
+        return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0);
+    }
     return continuous_distance(p, half, r);
 }
 
@@ -87,20 +91,23 @@ fn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 
     // the rim: inside the outline, not inside it drawn 1 px smaller, brightest on the lit side
     let rim = values[7];
+    let rim_mask = select(1.0, 0.0, values[0].y > 0.5 && p.y < -half.y + 1.5);
     color = mix(
         color,
         rim.rgb,
-        rim.a * inside * (1.0 - cover(d + 1.0)) * (0.35 + 0.65 * lit),
+        rim_mask * rim.a * inside * (1.0 - cover(d + 1.0)) * (0.35 + 0.65 * lit),
     );
 
-    // the top light edge: inside the outline, not inside it moved 1 px down, brightest on the top
-    let edge = values[6];
-    let lower = cover(outline(p - vec2<f32>(0.0, 1.0), half, radius));
-    color = mix(
-        color,
-        edge.rgb,
-        edge.a * inside * (1.0 - lower) * (0.25 + 0.75 * lit),
-    );
+    // the top light edge: skip when flat_top notch so y=0 has no bright stroke
+    if values[0].y <= 0.5 {
+        let edge = values[6];
+        let lower = cover(outline(p - vec2<f32>(0.0, 1.0), half, radius));
+        color = mix(
+            color,
+            edge.rgb,
+            edge.a * inside * (1.0 - lower) * (0.25 + 0.75 * lit),
+        );
+    }
 
     return vec4<f32>(color, fill.a * inside);
 }

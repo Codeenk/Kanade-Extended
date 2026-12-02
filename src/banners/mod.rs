@@ -1213,6 +1213,7 @@ fn drawn(
             width: at.width,
             height: at.height,
             radius: look.radius,
+            flat_top: false,
             united: None,
         })),
         Box::new(card(banner, height, field, roles).opacity(look.says)),

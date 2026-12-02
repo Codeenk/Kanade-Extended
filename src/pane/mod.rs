@@ -23,6 +23,7 @@ pub struct Pane {
     pub width: f32,
     pub height: f32,
     pub radius: f32,
+    pub flat_top: bool,
 
     /*
      * the pane as two rects united, as the Island with the Dock (ADR 0031), by their places in a
@@ -47,7 +48,8 @@ const RIM_ROW: usize = 7;
 pub fn layer(pane: Pane) -> Rectangle {
     let mut values = vec![[0.0; 4]; RIM_ROW + 1];
 
-    values[0] = [pane.radius, 0.0, 0.0, 0.0];
+    let flat_top = if pane.flat_top { 1.0 } else { 0.0 };
+    values[0] = [pane.radius, flat_top, 0.0, 0.0];
 
     if let Some(body) = pane.united
         && let Some(join) = body.join
@@ -55,7 +57,7 @@ pub fn layer(pane: Pane) -> Rectangle {
         let clamp =
             |width: f32, height: f32, radius: f32| radius.min(width / 2.0).min(height / 2.0);
 
-        values[0] = [clamp(body.width, body.height, body.radius), 0.0, 0.0, 1.0];
+        values[0] = [clamp(body.width, body.height, body.radius), flat_top, 0.0, 1.0];
         values[BODY_ROW] = [body.x, body.y, body.width, body.height];
         values[BODY_ROW + 1] = [join.x, join.y, join.width, join.height];
         values[BODY_ROW + 2] = [

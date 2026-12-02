@@ -725,7 +725,10 @@ fn watching() -> bool {
         return false;
     }
 
-    let open = IslandService::read().surface() == Some(Surface::Media);
+    let open = matches!(
+        IslandService::read().surface(),
+        Some(Surface::Media | Surface::Controls)
+    );
 
     if !open {
         WATCHED.store(false, Ordering::Relaxed);
