@@ -31,7 +31,12 @@ impl Canvas {
      * its Satellites below it and the gap to the canvas's end
      */
     pub const fn around(largest: Shape, hang: Hang) -> Self {
-        let height = largest.height + ROOM_HEIGHT;
+        let max_h = if largest.height > CONTROLS_EXPANDED.height {
+            largest.height
+        } else {
+            CONTROLS_EXPANDED.height
+        };
+        let height = max_h + ROOM_HEIGHT;
         let upright = UPRIGHT_TRAY.height + 2.0 * (SATELLITES_REACH + TOP);
 
         Canvas {
@@ -385,6 +390,12 @@ pub const CONTROLS: Shape = Shape {
     radius: 24.0,
 };
 
+pub const CONTROLS_EXPANDED: Shape = Shape {
+    width: CONTROLS.width,
+    height: 644.0,
+    radius: CONTROLS.radius,
+};
+
 // the Surfaces of one row of tiles or a reading with pills (Session, Timer, Capture, Window): as wide as
 // Controls, as tall as `surfaces/pad.rs` needs
 pub const PAD: Shape = Shape {
@@ -603,7 +614,8 @@ pub fn shape(presentation: Presentation, largest: Shape, hang: Hang, peek: TimeP
                 tray(slots, peek)
             }
         }
-        Presentation::Expanded(Surface::Controls | Surface::Weather) => CONTROLS,
+        Presentation::Expanded(Surface::Controls) => CONTROLS_EXPANDED,
+        Presentation::Expanded(Surface::Weather) => CONTROLS,
         Presentation::Expanded(
             Surface::Session | Surface::Timer | Surface::Capture | Surface::Window,
         ) => PAD,

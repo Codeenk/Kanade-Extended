@@ -5,6 +5,12 @@ All notable changes in **Kanade-Extended** over upstream [`0x1d1e/kanade`](https
 ## [Unreleased]
 
 ### Added
+- **Power Controls Row in Control Center** (`src/surfaces/controls/mod.rs`, `src/surfaces/controls/focus.rs`):
+  - Added a 5-button Power Controls row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) directly below the power-profile segmented bar, wired to `sources::session` (Kanade's PAM locker and logind/session backend).
+  - Added a 4-second `"Confirm?"` critical-accent two-click confirmation guard for destructive actions (**Log out**, **Reboot**, **Power off**).
+- **Embedded Notification Viewer in Control Center** (`src/surfaces/controls/mod.rs`, `src/island/geometry.rs`, `src/modules/catalog.rs`):
+  - Added an inline notification history section below a subtle divider with active count badge, **Clear all** button, newest-first compact rows (app tile, app name, relative timestamp, summary, ellipsized body preview, and `×` dismiss), `200 px` capped scrollable viewport, and a slim `"No notifications"` empty state.
+  - Added dynamic Control Center height fitting (`controls::fit()` / `CONTROLS_EXPANDED`) while keeping `exclusive_zone` locked at `28 px`.
 - **Embedded MPRIS Media Controls in Control Center** (`src/surfaces/controls/mod.rs`, `src/surfaces/controls/focus.rs`, `src/sources/media.rs`):
   - Displays album art, ellipsized title/artist, Previous / Play-Pause / Next transport buttons, and an accent-tinted seekable progress bar when a player is active, or a compact `No media playing` row when idle.
   - Updated `media::watching()` to stay active for both `Surface::Media` and `Surface::Controls`.
