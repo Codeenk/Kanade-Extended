@@ -24,7 +24,11 @@
 ## Demo & Screenshots
 
 <p align="center">
-  <video src="https://github.com/Codeenk/Kanade-Extended/raw/main/assets/demo.mp4" controls muted autoplay loop width="100%"></video>
+  <img src="assets/demo.gif" alt="Kanade-Extended Demo" width="100%" />
+</p>
+
+<p align="center">
+  <a href="assets/demo.mp4">Watch full 1080p60 MP4</a>
 </p>
 
 | Resting Flush Notch (`28 px` Reserved) | Expanded Unified Control Center |
