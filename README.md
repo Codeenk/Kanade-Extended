@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <a href="assets/demo.mp4">Watch full 1080p60 MP4</a>
+  <a href="assets/demo.mp4">Watch full 60fps MP4</a>
 </p>
 
 | Resting Flush Notch (`28 px` Reserved) | Expanded Unified Control Center |
