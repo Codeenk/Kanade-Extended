@@ -5,12 +5,19 @@ All notable changes in **Kanade-Extended** over upstream [`0x1d1e/kanade`](https
 ## [Unreleased]
 
 ### Added
+- **OLED Bento Control Center Redesign & Live Header Clock** (`src/surfaces/controls/mod.rs`, `src/view/status.rs`, `src/island/geometry.rs`):
+  - Replaced the static `"Controls"` header with a live tabular clock, weekday, and date (`WallClock`-driven) on the top left and a compact battery status pill + framed edit button on the top right.
+  - Adopted continuous squircle cards (`CARD_RADIUS = 18.0`, `PILL_RADIUS = 15.0`) with subtle `1 px` hairline rims across connectivity tiles, quick toggles, power controls, and notification cards.
+  - Wrapped Volume, Brightness, and the `Power Saver | Balanced | Performance` segmented bar into a unified System Card (`system_card`) and softened slider trough borders (`0.16` alpha).
+  - Enhanced the Embedded Media card (`MEDIA_PLAYING_H = 90.0`) with dynamic album-art ambient tinting, contrast-aware Play/Pause styling, live visualizer bars, and a sleek timeline bar with elapsed/total timestamps.
+- **Minimal Collapsed Media Notch** (`src/view/media.rs`, `src/view/rest.rs`, `src/view/forms.rs`, `src/view/shape.rs`, `src/view/mod.rs`):
+  - Updated `media_compact` and `compact_media_width` to render Clock + Battery + Animated Equalizer Strips without track titles or album art in the collapsed `28 px` notch.
 - **Power Controls Row in Control Center** (`src/surfaces/controls/mod.rs`, `src/surfaces/controls/focus.rs`):
-  - Added a 5-button Power Controls row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) directly below the power-profile segmented bar, wired to `sources::session` (Kanade's PAM locker and logind/session backend).
+  - Added a 5-button Power Controls row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) directly below the System Card, wired to `sources::session` (Kanade's PAM locker and logind/session backend).
   - Added a 4-second `"Confirm?"` critical-accent two-click confirmation guard for destructive actions (**Log out**, **Reboot**, **Power off**).
 - **Embedded Notification Viewer in Control Center** (`src/surfaces/controls/mod.rs`, `src/island/geometry.rs`, `src/modules/catalog.rs`):
-  - Added an inline notification history section below a subtle divider with active count badge, **Clear all** button, newest-first compact rows (app tile, app name, relative timestamp, summary, ellipsized body preview, and `×` dismiss), `200 px` capped scrollable viewport, and a slim `"No notifications"` empty state.
-  - Added dynamic Control Center height fitting (`controls::fit()` / `CONTROLS_EXPANDED`) while keeping `exclusive_zone` locked at `28 px`.
+  - Added an inline notification history section featuring an accent count badge, **Clear all** pill, newest-first `74 px` squircle cards (hairline-framed app tile, app name, `Urgent` chip for critical notifications, relative timestamp, summary, 2-line wrapped body preview, and circular `×` dismiss), `228 px` capped scrollable viewport, and a centered `"No notifications"` empty card.
+  - Added dynamic Control Center height fitting (`controls::fit()` / `CONTROLS_EXPANDED`) up to `756 px` while keeping `exclusive_zone` locked at `28 px`.
 - **Embedded MPRIS Media Controls in Control Center** (`src/surfaces/controls/mod.rs`, `src/surfaces/controls/focus.rs`, `src/sources/media.rs`):
   - Displays album art, ellipsized title/artist, Previous / Play-Pause / Next transport buttons, and an accent-tinted seekable progress bar when a player is active, or a compact `No media playing` row when idle.
   - Updated `media::watching()` to stay active for both `Surface::Media` and `Surface::Controls`.

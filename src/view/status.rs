@@ -270,7 +270,7 @@ pub(super) fn battery(presentation: Presentation, charge: &Charge) -> Option<Rec
 }
 
 // a battery on its side, filled as far as it is charged, a sliver at least so empty still reads
-pub(super) fn battery_icon(width: f32, percent: u8, tone: Color) -> Row {
+pub(crate) fn battery_icon(width: f32, percent: u8, tone: Color) -> Row {
     let nub = width / 11.0;
     let shell = width - nub - 1.0;
     let height = width / 2.0;
@@ -719,7 +719,7 @@ pub(crate) fn bar_on(width: f32, fraction: f32, tone: Color, roles: &ThemeRoles)
         .height(height)
         .radius(height / 2.0)
         .fill(roles.surface_container_high)
-        .border(1.0, theme::faded(roles.on_surface_variant, 0.6));
+        .border(1.0, theme::faded(roles.on_surface_variant, 0.16));
 
     let mut layers = children![track];
 

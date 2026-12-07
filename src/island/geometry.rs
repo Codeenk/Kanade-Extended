@@ -392,7 +392,7 @@ pub const CONTROLS: Shape = Shape {
 
 pub const CONTROLS_EXPANDED: Shape = Shape {
     width: CONTROLS.width,
-    height: 644.0,
+    height: 756.0,
     radius: CONTROLS.radius,
 };
 

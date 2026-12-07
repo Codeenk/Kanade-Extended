@@ -165,7 +165,9 @@ pub(super) fn split(
 
     let mut segments: Vec<Box<dyn Widget>> = Vec::new();
 
-    if let Some(form) = small_form(island, &leading, track, now).or_else(|| placeholder(&leading)) {
+    if let Some(form) =
+        small_form(island, output, &leading, track, now).or_else(|| placeholder(&leading))
+    {
         let (x, y) = at(swap * along, 0.0);
 
         segments.push(Box::new(form.translate(x, y)));
@@ -236,6 +238,7 @@ pub(super) fn segment(activity: &Activity, output: &str, at: Rect, now: Instant)
 // an Activity's own Compact or Peek, drawn from its Detail; none leaves it to the placeholder
 pub(super) fn small_form(
     island: &IslandService,
+    monitor: &str,
     content: &Content,
     track: Option<&Dissolve<Track>>,
     now: Instant,
@@ -248,7 +251,7 @@ pub(super) fn small_form(
 
     match (content.presentation, detail) {
         (Presentation::Compact, Some(Detail::Media(shown))) => {
-            Some(media_compact(Change::of(shown, track, now), now))
+            Some(media_compact(monitor, Change::of(shown, track, now), now))
         }
         (Presentation::Peek, Some(Detail::Media(shown))) => {
             Some(media_peek(Change::of(shown, track, now), now))

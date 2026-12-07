@@ -10,16 +10,18 @@
 
 - **Flush Top-Edge Dropping Notch**: Anchors at `y = 0` (`margin_top = 0`) with square top corners (`0 px`), smooth bottom corners (`14 px` resting / `24 px` expanded), no bright top border stroke, and a slim `28 px` collapsed height.
 - **Fixed Niri `exclusive_zone` (`28 px`)**: Locks `kanade-reserve` to the `28 px` collapsed notch height so Niri automatically tiles and maximizes windows below the notch—never blocking browser tabs or headerbars, and never causing windows to reflow when the Control Center drops down over them.
-- **Symmetrical Unified Control Center**:
-  - **Row 1 (50/50)**: Equal-width **Wi-Fi** and **Bluetooth** pills with toggle knobs and sub-surface navigation.
-  - **Row 2 (4-Column Strip)**: Evenly distributed **Caffeine**, **Do Not Disturb**, **Night Light**, and **Capture** toggles (with the redundant Power Profile tile removed).
-  - **Row 3 (Embedded Media Controls)**: Compact MPRIS player card with album art, ellipsized title/artist, Previous / Play-Pause / Next buttons, and an accent-tinted seekable progress bar (collapses to a single-line `No media playing` row when idle).
-  - **Rows 4–6**: Full-width Volume slider (with Audio mixer sub-surface), Brightness slider, and `Power Saver | Balanced | Performance` segmented bar.
-  - **Row 7 (Power Controls)**: Full-width 5-button row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) wired to Kanade's native `Session` service, with 4-second `"Confirm?"` two-click safety on destructive actions.
-  - **Row 8 (Embedded Notification Viewer)**: Inline scrollable notification history (`200 px` max height, newest first) with app icon/name, summary, ellipsized body preview, relative timestamp, per-notification `×` dismiss, **Clear all** action, and a compact `"No notifications"` empty state.
+- **Minimal Collapsed Media Notch**: While audio/media plays or pauses, the collapsed `28 px` notch keeps displaying the live clock, battery indicator, and compact animated equalizer strips (`media::state`)—omitting truncated track titles and album art since full media controls appear immediately on hover.
+- **OLED Bento Unified Control Center**:
+  - **Live Header**: Displays tabular clock, weekday, and date on the left, paired with a compact battery status pill and circular tile-customize button on the right.
+  - **Row 1 (50/50 Connectivity Cards)**: Continuous squircle **Wi-Fi** and **Bluetooth** cards with `1 px` hairline rims, accent-tinted active fills, toggle knobs, and sub-surface chevrons.
+  - **Row 2 (4-Column Quick Toggles)**: Evenly distributed continuous squircle **Caffeine**, **Do Not Disturb**, **Night Light**, and **Capture** toggles.
+  - **Row 3 (Ambient Accent Media Card)**: Dynamic album-art color-tinted MPRIS player card with `46 px` squircle art, live visualizer bars, contrast-aware accent Play/Pause button, Previous / Next controls, and an interactive timeline bar with timestamps (collapses to a compact `No media playing` row when idle).
+  - **Row 4 (Unified System Card)**: Grouped Bento card containing interactive **Volume** (with Audio mixer sub-surface) and **Brightness** sliders above a `Power Saver | Balanced | Performance` segmented bar.
+  - **Row 5 (Power Controls)**: Full-width 5-button row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) wired to Kanade's native `Session` service, with 4-second `"Confirm?"` critical-accent two-click safety on destructive actions.
+  - **Row 6 (Embedded Notification Viewer)**: Inline scrollable notification history (`228 px` max height, newest first) featuring an accent count pill, **Clear all** button, continuous squircle cards with `1 px` hairline rims, `Urgent` badges for critical alerts, 2-line wrapped body previews, relative timestamps (`just now`, `m ago`), and circular `×` dismiss buttons (collapsing to a centered `"No notifications"` card when empty).
 - **Unified Hover & Click Behavior**: Hovering (`150 ms` hover-intent delay) or clicking the resting notch directly expands the unified **Controls** surface; clicking outside or pressing `Escape` retracts cleanly with a `350 ms` cooldown so pointer-leave never re-triggers it.
-- **Pitch Pure Black Finish**: `finish = "tinted-solid"` renders a pure `#000000` notch and Control Center surface with neutral dark-charcoal inner cards (`#141416`).
-- **Lean Rust + Vulkan Footprint**: Draws only when content changes (`~85–95 MiB` RSS) with zero QML/JS runtime overhead.
+- **Pitch Pure Black Finish**: `finish = "tinted-solid"` renders a pure `#000000` notch and Control Center surface with neutral dark-charcoal Bento cards (`#141416`) and subtle `1 px` hairline borders.
+- **Lean Rust + Vulkan Footprint**: Draws only when content changes (`~95–120 MiB` RSS) with zero QML/JS runtime overhead.
 
 ---
 
