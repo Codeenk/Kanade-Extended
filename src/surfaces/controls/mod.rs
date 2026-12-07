@@ -32,6 +32,7 @@ use kanade_runtime::{
 use self::focus::{Act, At, Focus, Subsurface, power_leaves};
 use super::slider::Slider;
 use super::{Outline, store};
+use crate::clock;
 use crate::cluster;
 use crate::config::{self, NightMode};
 use crate::icon::Icon;
@@ -42,7 +43,7 @@ use crate::island::service::IslandService;
 use crate::later::Later;
 use crate::modules;
 use crate::sources::audio::{self as sound, Direction, Mixer, Switching};
-use crate::sources::battery::Remaining;
+use crate::sources::battery::{BatteryLevel, Remaining};
 use crate::sources::bluetooth::{self as bluez, Adapter, Prompt, Request};
 use crate::sources::caffeine;
 use crate::sources::charge_limit::{self, ChargeLimit};
@@ -50,7 +51,7 @@ use crate::sources::focus as quiet;
 use crate::sources::network::{Connectivity, set_wifi};
 use crate::sources::night_light::{self, Shade};
 use crate::sources::niri::Target;
-use crate::sources::notifications::{self, Daemon, Notification, Notifications, timed};
+use crate::sources::notifications::{self, Daemon, Notification, Notifications, Urgency, timed};
 use crate::sources::power::{self, Profile, Profiles};
 use crate::sources::privacy::{self, Privacy};
 use crate::sources::session;
@@ -71,30 +72,45 @@ mod wifi;
 // the content's width, which every row fills
 const WIDTH: f32 = geometry::CONTROLS.width - 2.0 * INSET;
 
-const HEADER: f32 = 20.0;
+const HEADER: f32 = 26.0;
 const GAP: f32 = 8.0;
 
 // the Stop sharing pill
 const STOP: f32 = 96.0;
 
-// a switch, round ends concentric with its knob
+// shared Bento card geometry
+const CARD_RADIUS: f32 = 18.0;
+const PILL_RADIUS: f32 = 15.0;
+const RADIO_H: f32 = 52.0;
+
+// a switch / quick toggle
 const SWITCH: f32 = 48.0;
 const SWITCH_GAP: f32 = 8.0;
-const KNOB: f32 = 32.0;
-const KNOB_INSET: f32 = (SWITCH - KNOB) / 2.0;
+const KNOB: f32 = 34.0;
+const KNOB_INSET: f32 = (RADIO_H - KNOB) / 2.0;
 
 // room around the knob for the ring, which would not show on a filled knob
 const HALO: f32 = 4.0;
 
 const ICON_GAP: f32 = 10.0;
-const LEVEL_GAP: f32 = 8.0;
+const LEVEL_GAP: f32 = 10.0;
 
 // room for "100"
 const NUMBER: f32 = 30.0;
 
+// embedded media card
+const MEDIA_IDLE_H: f32 = 44.0;
+const MEDIA_PLAYING_H: f32 = 90.0;
+
+// unified sliders + profiles Bento card
+const CARD_PAD: f32 = 12.0;
+const CARD_INNER: f32 = WIDTH - 2.0 * CARD_PAD;
+
 // the power profiles' track, their segments a target high inside it
-const TRACK: f32 = 28.0;
-const TRACK_INSET: f32 = (TRACK - TARGET) / 2.0;
+const TRACK: f32 = 30.0;
+const TRACK_INSET: f32 = 3.0;
+const TRACK_SEG_H: f32 = TRACK - 2.0 * TRACK_INSET;
+const SYSTEM_CARD_H: f32 = 2.0 * CARD_PAD + 2.0 * TARGET + 1.0 + TRACK + 3.0 * LEVEL_GAP;
 
 // the power controls row
 const POWER_HEIGHT: f32 = 46.0;
@@ -102,14 +118,38 @@ const POWER_GAP: f32 = 6.0;
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(4);
 
 // the embedded notification viewer
-const NOTIF_HEADER_H: f32 = 22.0;
-const NOTIF_EMPTY_H: f32 = 40.0;
-const NOTIF_ROW_H: f32 = 60.0;
+const NOTIF_HEADER_H: f32 = 24.0;
+const NOTIF_EMPTY_H: f32 = 46.0;
+const NOTIF_ROW_H: f32 = 74.0;
 const NOTIF_ROW_GAP: f32 = 6.0;
-const NOTIF_LIST_MAX: f32 = 200.0;
+const NOTIF_LIST_MAX: f32 = 228.0;
 const NOTIF_WHEEL: f32 = 36.0;
 
 static ARMED_POWER: Mutex<Option<(Ending, Instant)>> = Mutex::new(None);
+
+fn hairline() -> Color {
+    theme::faded(theme::island().on_surface, 0.08)
+}
+
+fn active_hairline(accent: Color) -> Color {
+    theme::faded(accent, 0.30)
+}
+
+fn tinted_card(accent: Color, strength: f32) -> Color {
+    theme::over(
+        theme::faded(accent, strength),
+        theme::island().surface_container,
+    )
+}
+
+fn contrast_ink(bg: Color) -> Color {
+    let roles = theme::island();
+    if theme::contrast(bg, roles.on_primary) >= theme::contrast(bg, roles.on_surface) {
+        roles.on_primary
+    } else {
+        roles.on_surface
+    }
+}
 
 /*
  * the top level, or the sub-surface entered from it. `visit`, `held` and `dnd` are the view's own
@@ -138,15 +178,13 @@ pub fn surface(
 
     let content = match &focus.sub {
         None => Column::new(children![
-            rise(0, header(ring.as_ref())),
+            rise(0, header(monitor, ring.as_ref())),
             rise(1, primary_radios(ring.as_ref())),
             rise(2, quick_toggles(monitor, dnd, ring.as_ref())),
             rise(3, embedded_media(ring.as_ref(), now)),
-            rise(4, levels(ring.as_ref())),
-            rise(5, profiles(ring.as_ref())),
-            rise(6, power_controls(ring.as_ref(), now)),
-            rise(7, section_divider()),
-            rise(8, embedded_notifications(focus.notif_offset, ring.as_ref()))
+            rise(4, system_card(ring.as_ref())),
+            rise(5, power_controls(ring.as_ref(), now)),
+            rise(6, embedded_notifications(focus.notif_offset, ring.as_ref()))
         ])
         .width(WIDTH)
         .gap(GAP),
@@ -327,37 +365,46 @@ fn mixer() -> Mixer {
     }
 }
 
-fn header(ring: Option<&At>) -> Row {
-    let mut header = children![
-        Text::new("Controls")
-            .size(theme::text::TITLE)
+fn header(monitor: &str, ring: Option<&At>) -> Row {
+    let config = config::on(monitor);
+    let has_sharing = modules::on("privacy") && cluster::on() && sharing().is_some();
+    let date_fmt = if has_sharing {
+        "%a, %-d %b"
+    } else {
+        "%A, %-d %b"
+    };
+    let time_and_date = Row::new(children![
+        Text::new(clock::now(config.clock))
+            .tabular()
+            .size(17.0)
             .color(theme::island().on_surface)
-            .weight(theme::text::SEMIBOLD)
-    ];
+            .weight(theme::text::SEMIBOLD),
+        Text::new("·")
+            .size(theme::text::LABEL)
+            .color(theme::faded(theme::island().on_surface_variant, 0.55)),
+        Text::new(clock::today().format(date_fmt).to_string())
+            .size(theme::text::LABEL)
+            .color(theme::island().on_surface_variant)
+            .weight(theme::text::MEDIUM)
+    ])
+    .gap(6.0)
+    .align(Center);
+
+    let mut header: Vec<Box<dyn Widget>> = vec![Box::new(time_and_date)];
 
     // the dots only mark a capture, so the apps behind them are named here
     if modules::on("privacy") && cluster::on() {
         header.extend(capturing(&Privacy::read(), ring == Some(&At::Stop)));
     }
 
-    // the time left at the header's end, over whatever room the capture leaves
-    if let Some(left) = modules::on("battery")
-        .then(|| Remaining::read().said())
-        .flatten()
-    {
+    if let Some(pill) = header_battery_pill() {
         if header.len() == 1 {
             header.push(Box::new(Rectangle::new().width(Parent).height(HEADER)));
         }
-
-        header.push(Box::new(
-            Text::new(left)
-                .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
-                .weight(theme::text::MEDIUM),
-        ));
+        header.push(Box::new(pill));
     }
 
-    // the pencil at the end, over the room the capture or the time leaves
+    // the pencil at the end, over the room the capture or the battery leaves
     if header.len() == 1 {
         header.push(Box::new(Rectangle::new().width(Parent).height(HEADER)));
     }
@@ -367,8 +414,64 @@ fn header(ring: Option<&At>) -> Row {
     Row::new(header)
         .width(WIDTH)
         .height(HEADER)
-        .gap(ICON_GAP)
+        .gap(8.0)
         .align(Center)
+}
+
+fn header_battery_pill() -> Option<Rectangle> {
+    if !modules::on("battery") {
+        return None;
+    }
+
+    let level = *BatteryLevel::read();
+    let percent = level.percent?;
+    let remaining = Remaining::read().said();
+    let tone = if level.charging {
+        theme::island().primary
+    } else {
+        theme::island().on_surface_variant
+    };
+
+    let mut items: Vec<Box<dyn Widget>> = Vec::new();
+    if level.charging {
+        items.push(Box::new(Icon::Bolt.on(12.0, tone)));
+    }
+    items.push(Box::new(crate::view::status::battery_icon(16.0, percent, tone)));
+
+    let label = match remaining {
+        Some(said) => format!("{percent}% · {said}"),
+        None => format!("{percent}%"),
+    };
+    items.push(Box::new(
+        Text::new(label)
+            .tabular()
+            .size(11.5)
+            .color(theme::island().on_surface_variant)
+            .weight(theme::text::MEDIUM),
+    ));
+
+    let content_row = Row::new(items).gap(4.0).align(Center);
+    let content_w = match Widget::width(&content_row) {
+        kanade_runtime::Size::Fixed(w) => w,
+        _ => 72.0,
+    };
+
+    Some(
+        Rectangle::new()
+            .width(content_w + 17.0)
+            .height(24.0)
+            .radius(12.0)
+            .fill(theme::island().surface_container)
+            .border(1.0, hairline())
+            .padding(Padding {
+                top: 0.0,
+                right: 9.0,
+                bottom: 0.0,
+                left: 8.0,
+            })
+            .align_child(Center, Center)
+            .child(content_row),
+    )
 }
 
 // arranges the tiles
@@ -377,6 +480,8 @@ fn pencil(ring: bool) -> Rectangle {
         .width(HEADER)
         .height(HEADER)
         .radius(HEADER / 2.0)
+        .fill(theme::island().surface_container)
+        .border(1.0, hairline())
         .align_child(Center, Center)
         .border_if(ring)
         .cursor(Cursor::Pointer)
@@ -384,7 +489,7 @@ fn pencil(ring: bool) -> Rectangle {
         .on_click(super::on_left(|| {
             click(Act::Press(At::Edit));
         }))
-        .child(Icon::Sliders.on(14.0, theme::island().on_surface_variant))
+        .child(Icon::Sliders.on(13.0, theme::island().on_surface))
 }
 
 /*
@@ -510,20 +615,24 @@ fn quick_toggles(monitor: &str, dnd: Option<bool>, ring: Option<&At>) -> Row {
 }
 
 fn compact_toggle(item: Switch, short: &'static str, width: f32, ring: bool) -> Rectangle {
-    let (fill, ink) = if item.on {
-        (theme::island().primary, theme::island().on_primary)
+    let (fill, ink, edge) = if item.on {
+        let p = theme::island().primary;
+        (p, contrast_ink(p), active_hairline(p))
     } else {
         (
             theme::island().surface_container,
             theme::island().on_surface_variant,
+            hairline(),
         )
     };
 
     let tile = Rectangle::new()
         .width(width)
         .height(SWITCH)
-        .radius(SWITCH / 2.0)
+        .radius(PILL_RADIUS)
+        .continuous()
         .fill(fill)
+        .border(1.0, edge)
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| {
@@ -537,13 +646,13 @@ fn compact_toggle(item: Switch, short: &'static str, width: f32, ring: bool) -> 
         })
         .child(
             Column::new(children![
-                item.icon.on(18.0, ink),
+                item.icon.on(17.0, ink),
                 Text::new(short)
-                    .size(theme::text::LABEL_SMALL)
+                    .size(11.5)
                     .color(ink)
                     .weight(theme::text::MEDIUM)
             ])
-            .gap(2.0)
+            .gap(3.0)
             .align(Center),
         );
 
@@ -561,20 +670,22 @@ fn capture_toggle(monitor: &str, width: f32, ring: bool) -> Rectangle {
     let tile = Rectangle::new()
         .width(width)
         .height(SWITCH)
-        .radius(SWITCH / 2.0)
+        .radius(PILL_RADIUS)
+        .continuous()
         .fill(theme::island().surface_container)
+        .border(1.0, hairline())
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| Semantics::new(Role::Button, "capture").disabled(!available))
         .child(
             Column::new(children![
-                Icon::Capture.on(18.0, theme::island().on_surface_variant),
+                Icon::Capture.on(17.0, theme::island().on_surface_variant),
                 Text::new("Capture")
-                    .size(theme::text::LABEL_SMALL)
+                    .size(11.5)
                     .color(theme::island().on_surface_variant)
                     .weight(theme::text::MEDIUM)
             ])
-            .gap(2.0)
+            .gap(3.0)
             .align(Center),
         );
 
@@ -589,8 +700,44 @@ fn capture_toggle(monitor: &str, width: f32, ring: bool) -> Rectangle {
         }))
 }
 
+fn format_duration(duration: Duration) -> String {
+    let total = duration.as_secs();
+    let hours = total / 3600;
+    let mins = (total % 3600) / 60;
+    let secs = total % 60;
+    if hours > 0 {
+        format!("{hours}:{mins:02}:{secs:02}")
+    } else {
+        format!("{mins}:{secs:02}")
+    }
+}
+
+fn sleek_progress_bar(width: f32, fraction: f32, accent: Color) -> Stack {
+    let height = 5.0;
+    let filled = (width * fraction.clamp(0.0, 1.0)).max(if fraction > 0.0 { 5.0 } else { 0.0 });
+
+    let track = Rectangle::new()
+        .width(width)
+        .height(height)
+        .radius(height / 2.0)
+        .fill(theme::faded(theme::island().on_surface, 0.14));
+
+    let mut layers = children![track];
+    if filled > 0.0 {
+        layers.push(Box::new(
+            Rectangle::new()
+                .width(filled)
+                .height(height)
+                .radius(height / 2.0)
+                .fill(accent),
+        ));
+    }
+
+    Stack::new(layers).width(width).height(height)
+}
+
 /*
- * Row 3: compact full-width embedded Media Controls wired to Kanade's MPRIS Playback state.
+ * Row 3: Dynamic accent-tinted Bento Media Card wired to Kanade's MPRIS Playback state.
  */
 fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
     let playback = if modules::on("media") {
@@ -602,19 +749,29 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
     let Some(deck) = playback.shown.as_ref() else {
         return Rectangle::new()
             .width(WIDTH)
-            .height(44.0)
-            .radius(20.0)
+            .height(MEDIA_IDLE_H)
+            .radius(CARD_RADIUS)
+            .continuous()
             .fill(theme::island().surface_container)
+            .border(1.0, hairline())
             .padding(Padding {
                 top: 0.0,
                 right: 14.0,
                 bottom: 0.0,
-                left: 14.0,
+                left: 10.0,
             })
             .align_child(Start, Center)
             .child(
                 Row::new(children![
-                    Icon::Music.on(16.0, theme::island().on_surface_variant),
+                    Rectangle::new()
+                        .width(28.0)
+                        .height(28.0)
+                        .radius(9.0)
+                        .continuous()
+                        .fill(theme::island().surface_container_high)
+                        .border(1.0, hairline())
+                        .align_child(Center, Center)
+                        .child(Icon::Music.on(14.0, theme::island().on_surface_variant)),
                     Text::new("No media playing")
                         .size(theme::text::LABEL_SMALL)
                         .color(theme::island().on_surface_variant)
@@ -631,9 +788,10 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
 
     let track = deck.track.target();
     let accent = deck.accent.at(now);
-    let inner_w = WIDTH - 20.0;
-    let transport_w = 28.0 + 32.0 + 28.0 + 8.0;
-    let text_w = (inner_w - 40.0 - 10.0 - 10.0 - transport_w).max(80.0);
+    let inner_w = WIDTH - 2.0 * CARD_PAD;
+    let art_side = 46.0;
+    let transport_w = 28.0 + 34.0 + 28.0 + 10.0;
+    let text_w = (inner_w - art_side - 10.0 - 10.0 - transport_w).max(80.0);
 
     let title_text = if track.title.is_empty() {
         "Unknown track"
@@ -648,15 +806,26 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
             .weight(theme::text::SEMIBOLD)
             .elide()
     ];
-    if !track.artist.is_empty() {
-        meta_lines.push(Box::new(
-            Text::new(&track.artist)
+
+    let artist_text = if track.artist.is_empty() {
+        "Playing"
+    } else {
+        track.artist.as_str()
+    };
+    meta_lines.push(Box::new(
+        Row::new(children![
+            Text::new(artist_text)
                 .size(theme::text::LABEL_SMALL)
                 .color(theme::island().on_surface_variant)
                 .weight(theme::text::MEDIUM)
                 .elide(),
-        ));
-    }
+            crate::view::media::state(track.playing, accent, now)
+        ])
+        .width(text_w)
+        .justify(SpaceBetween)
+        .gap(6.0)
+        .align(Center),
+    ));
 
     let prev = media_btn(
         Icon::Previous,
@@ -667,8 +836,8 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
     );
     let play = media_btn(
         if track.playing { Icon::Pause } else { Icon::Play },
-        32.0,
-        Some(theme::island().primary),
+        34.0,
+        Some(accent),
         if track.playing {
             deck.can_pause.then(|| Control::Pause(deck.name.clone()))
         } else {
@@ -684,55 +853,116 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
         ring == Some(&At::MediaNext),
     );
 
+    let art_frame = Stack::new(children![
+        crate::view::media::art(track, art_side, 11.0),
+        Rectangle::new()
+            .width(art_side)
+            .height(art_side)
+            .radius(11.0)
+            .continuous()
+            .border(1.0, hairline())
+    ])
+    .width(art_side)
+    .height(art_side);
+
     let top_row = Row::new(children![
-        crate::view::media::art(track, 40.0, 10.0),
-        Column::new(meta_lines).width(text_w).gap(2.0),
-        Row::new(children![prev, play, next]).gap(4.0).align(Center),
+        art_frame,
+        Column::new(meta_lines).width(text_w).gap(3.0),
+        Row::new(children![prev, play, next]).gap(5.0).align(Center),
     ])
     .width(inner_w)
     .gap(10.0)
     .align(Center);
 
     let fraction = deck.timeline.fraction(now);
-    let progress_bar = bar(inner_w, fraction, accent);
-    let progress = if deck.can_seek && !deck.timeline.length.is_zero() {
+    let has_length = !deck.timeline.length.is_zero();
+    let time_col_w = 34.0;
+    let bar_w = if has_length {
+        (inner_w - 2.0 * time_col_w - 16.0).max(80.0)
+    } else {
+        inner_w
+    };
+    let bar_widget = sleek_progress_bar(bar_w, fraction, accent);
+    let seek_x_offset = if has_length { time_col_w + 8.0 } else { 0.0 };
+
+    let timeline_row: Box<dyn Widget> = if has_length {
+        let played = format_duration(deck.timeline.position(now));
+        let total = format_duration(deck.timeline.length);
+        Box::new(
+            Row::new(children![
+                Rectangle::new()
+                    .width(time_col_w)
+                    .height(14.0)
+                    .align_child(Start, Center)
+                    .child(
+                        Text::new(played)
+                            .tabular()
+                            .size(10.5)
+                            .color(theme::island().on_surface_variant)
+                            .weight(theme::text::MEDIUM),
+                    ),
+                bar_widget,
+                Rectangle::new()
+                    .width(time_col_w)
+                    .height(14.0)
+                    .align_child(End, Center)
+                    .child(
+                        Text::new(total)
+                            .tabular()
+                            .size(10.5)
+                            .color(theme::island().on_surface_variant)
+                            .weight(theme::text::MEDIUM),
+                    ),
+            ])
+            .width(inner_w)
+            .height(14.0)
+            .gap(8.0)
+            .align(Center),
+        )
+    } else {
+        Box::new(bar_widget)
+    };
+
+    let progress = if deck.can_seek && has_length {
         let name = deck.name.clone();
         let length = deck.timeline.length;
         Rectangle::new()
             .width(inner_w)
-            .height(10.0)
+            .height(14.0)
             .align_child(Start, Center)
             .cursor(Cursor::Pointer)
             .on_drag(move |point| {
                 crate::view::claim();
                 hide();
-                let frac = (point.x / inner_w).clamp(0.0, 1.0);
+                let frac = ((point.x - seek_x_offset) / bar_w).clamp(0.0, 1.0);
                 media::seek(name.clone(), length.mul_f64(f64::from(frac)));
             })
-            .child(progress_bar)
+            .child(timeline_row)
     } else {
         Rectangle::new()
             .width(inner_w)
-            .height(10.0)
+            .height(14.0)
             .align_child(Start, Center)
-            .child(progress_bar)
+            .child(timeline_row)
     };
 
     Rectangle::new()
         .width(WIDTH)
-        .height(74.0)
-        .radius(20.0)
-        .fill(theme::island().surface_container)
+        .height(MEDIA_PLAYING_H)
+        .radius(CARD_RADIUS)
+        .continuous()
+        .fill(tinted_card(accent, 0.14))
+        .border(1.0, active_hairline(accent))
         .padding(Padding {
             top: 10.0,
-            right: 10.0,
-            bottom: 8.0,
-            left: 10.0,
+            right: CARD_PAD,
+            bottom: 10.0,
+            left: CARD_PAD,
         })
         .child(
             Column::new(children![top_row, progress])
                 .width(inner_w)
-                .gap(6.0),
+                .gap(8.0),
         )
 }
 
@@ -743,23 +973,25 @@ fn media_btn(
     control: Option<Control>,
     ring: bool,
 ) -> Rectangle {
-    let ink = if fill.is_some() {
-        theme::island().on_primary
-    } else {
-        theme::island().on_surface
+    let ink = match fill {
+        Some(bg) => contrast_ink(bg),
+        None => theme::island().on_surface,
     };
 
-    let mut btn = Rectangle::new()
+    let (btn_fill, btn_border) = match fill {
+        Some(bg) => (bg, active_hairline(bg)),
+        None => (theme::faded(theme::island().on_surface, 0.08), hairline()),
+    };
+
+    let btn = Rectangle::new()
         .width(side)
         .height(side)
         .radius(side / 2.0)
+        .fill(btn_fill)
+        .border(1.0, btn_border)
         .align_child(Center, Center)
         .border_if(ring)
-        .child(glyph.on(15.0, ink));
-
-    if let Some(fill) = fill {
-        btn = btn.fill(fill);
-    }
+        .child(glyph.on(14.0, ink));
 
     match control {
         Some(ctrl) => btn
@@ -1155,16 +1387,22 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
 
     let switch = Rectangle::new()
         .width(width)
-        .height(SWITCH)
-        .radius(SWITCH / 2.0)
+        .height(RADIO_H)
+        .radius(CARD_RADIUS)
+        .continuous()
         .fill(if item.on {
-            theme::over(
-                theme::faded(theme::island().primary, 0.2),
-                theme::island().surface_container,
-            )
+            tinted_card(theme::island().primary, 0.18)
         } else {
             theme::island().surface_container
         })
+        .border(
+            1.0,
+            if item.on {
+                active_hairline(theme::island().primary)
+            } else {
+                hairline()
+            },
+        )
         .padding(Padding {
             top: 0.0,
             right,
@@ -1313,16 +1551,43 @@ fn levels(ring: Option<&At>) -> Column {
     Column::new(children![volume, brightness]).gap(LEVEL_GAP)
 }
 
+// unified sliders + power-profile Bento card
+fn system_card(ring: Option<&At>) -> Rectangle {
+    Rectangle::new()
+        .width(WIDTH)
+        .height(SYSTEM_CARD_H)
+        .radius(CARD_RADIUS)
+        .continuous()
+        .fill(theme::island().surface_container)
+        .border(1.0, hairline())
+        .padding(CARD_PAD)
+        .align_child(Start, Center)
+        .child(
+            Column::new(children![
+                levels(ring),
+                Rectangle::new()
+                    .width(CARD_INNER)
+                    .height(1.0)
+                    .fill(hairline()),
+                profiles(ring),
+            ])
+            .width(CARD_INNER)
+            .gap(LEVEL_GAP),
+        )
+}
+
 // opens the Audio sub-surface, faded and not pressable while `audio` is off
 fn chevron(ring: bool, on: bool) -> Rectangle {
     let chevron = Rectangle::new()
         .width(TARGET)
         .height(TARGET)
         .radius(TARGET / 2.0)
+        .fill(theme::island().surface_container_high)
+        .border(1.0, hairline())
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| Semantics::new(Role::Button, "sound").disabled(!on))
-        .child(Icon::Forward.on(16.0, theme::island().on_surface_variant));
+        .child(Icon::Forward.on(14.0, theme::island().on_surface_variant));
 
     if !on {
         return chevron.opacity(DISABLED);
@@ -1346,7 +1611,7 @@ fn level(
     ring: bool,
     end: Rectangle,
 ) -> Row {
-    let width = WIDTH - TARGET - NUMBER - 3.0 * ICON_GAP - TARGET;
+    let width = CARD_INNER - TARGET - NUMBER - 3.0 * ICON_GAP - TARGET;
     let fraction = f32::from(percent.unwrap_or(0)) / 100.0;
 
     let bar = match slider {
@@ -1364,13 +1629,14 @@ fn level(
         .align_child(End, Center)
         .child(
             Text::new(percent.map_or_else(String::new, |percent| percent.to_string()))
+                .tabular()
                 .size(theme::text::LABEL_SMALL)
                 .color(theme::island().on_surface_variant)
                 .weight(theme::text::SEMIBOLD),
         );
 
     let level = Rectangle::new()
-        .width(WIDTH - ICON_GAP - TARGET)
+        .width(CARD_INNER - ICON_GAP - TARGET)
         .height(TARGET)
         .radius(TARGET / 2.0)
         .align_child(Start, Center)
@@ -1387,7 +1653,7 @@ fn level(
     };
 
     Row::new(children![level, end])
-        .width(WIDTH)
+        .width(CARD_INNER)
         .gap(ICON_GAP)
         .align(Center)
 }
@@ -1399,7 +1665,7 @@ fn level(
 fn profiles(ring: Option<&At>) -> Rectangle {
     let profiles = Profiles::read().clone();
 
-    let width = WIDTH - TARGET - ICON_GAP;
+    let width = CARD_INNER - TARGET - ICON_GAP;
     let segment = (width - 2.0 * TRACK_INSET) / Profile::ALL.len() as f32;
 
     let segments = Profile::ALL
@@ -1419,7 +1685,8 @@ fn profiles(ring: Option<&At>) -> Rectangle {
         .width(width)
         .height(TRACK)
         .radius(TRACK / 2.0)
-        .fill(theme::island().surface_container)
+        .fill(theme::island().surface_container_high)
+        .border(1.0, hairline())
         .padding(TRACK_INSET)
         .align_child(Start, Center)
         .child(Row::new(segments));
@@ -1428,10 +1695,10 @@ fn profiles(ring: Option<&At>) -> Rectangle {
         .width(TARGET)
         .height(TARGET)
         .align_child(Center, Center)
-        .child(Icon::Bolt.draw(20.0));
+        .child(Icon::Bolt.draw(19.0));
 
     let row = Rectangle::new()
-        .width(WIDTH)
+        .width(CARD_INNER)
         .height(TRACK)
         .align_child(Start, Center)
         .child(Row::new(children![bolt, track]).gap(ICON_GAP).align(Center));
@@ -1444,10 +1711,11 @@ fn profiles(ring: Option<&At>) -> Rectangle {
 }
 
 fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bool) -> Rectangle {
+    let p = theme::island().primary;
     let segment = Rectangle::new()
         .width(width)
-        .height(TARGET)
-        .radius(TARGET / 2.0)
+        .height(TRACK_SEG_H)
+        .radius(TRACK_SEG_H / 2.0)
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| {
@@ -1458,9 +1726,9 @@ fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bo
         })
         .child(
             Text::new(profile.label())
-                .size(theme::text::LABEL_SMALL)
+                .size(11.5)
                 .color(if active {
-                    theme::island().on_primary
+                    contrast_ink(p)
                 } else {
                     theme::island().on_surface_variant
                 })
@@ -1469,7 +1737,7 @@ fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bo
 
     // filled like a switch that is on
     if active {
-        segment.fill(theme::island().primary)
+        segment.fill(p)
     } else if available {
         segment
             .cursor(Cursor::Pointer)
@@ -1534,20 +1802,24 @@ fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Recta
         Leave::Ending(Ending::Hibernate) => (Icon::Moon, "Hibernate", "hibernate"),
     };
     let label = if confirming { "Confirm?" } else { default_label };
-    let (fill, ink) = if confirming {
-        (theme::signals().critical, theme::island().on_primary)
+    let (fill, ink, edge) = if confirming {
+        let crit = theme::signals().critical;
+        (crit, contrast_ink(crit), active_hairline(crit))
     } else {
         (
             theme::island().surface_container,
             theme::island().on_surface_variant,
+            hairline(),
         )
     };
 
     Rectangle::new()
         .width(width)
         .height(POWER_HEIGHT)
-        .radius(POWER_HEIGHT / 2.0)
+        .radius(PILL_RADIUS)
+        .continuous()
         .fill(fill)
+        .border(1.0, edge)
         .align_child(Center, Center)
         .border_if(ring)
         .cursor(Cursor::Pointer)
@@ -1559,20 +1831,13 @@ fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Recta
             Column::new(children![
                 icon.on(16.0, ink),
                 Text::new(label)
-                    .size(theme::text::LABEL_SMALL)
+                    .size(11.5)
                     .color(ink)
                     .weight(theme::text::MEDIUM)
             ])
-            .gap(2.0)
+            .gap(3.0)
             .align(Center),
         )
-}
-
-fn section_divider() -> Rectangle {
-    Rectangle::new()
-        .width(WIDTH)
-        .height(1.0)
-        .fill(theme::island().surface_container_high)
 }
 
 fn relative_time(received: SystemTime, now: SystemTime) -> String {
@@ -1581,13 +1846,13 @@ fn relative_time(received: SystemTime, now: SystemTime) -> String {
         .unwrap_or_default()
         .as_secs();
     if secs < 60 {
-        String::from("now")
+        String::from("just now")
     } else if secs < 3600 {
-        format!("{}m", secs / 60)
+        format!("{}m ago", secs / 60)
     } else if secs < 86_400 {
-        format!("{}h", secs / 3600)
+        format!("{}h ago", secs / 3600)
     } else {
-        format!("{}d", secs / 86_400)
+        format!("{}d ago", secs / 86_400)
     }
 }
 
@@ -1612,8 +1877,17 @@ fn notif_list_height(count: usize) -> f32 {
 fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
     let items = notif_items();
     let count = items.len();
+    let primary = theme::island().primary;
 
     let mut left_header = children![
+        Icon::Bell.on(
+            14.0,
+            if count > 0 {
+                primary
+            } else {
+                theme::island().on_surface_variant
+            },
+        ),
         Text::new("Notifications")
             .size(theme::text::LABEL)
             .color(theme::island().on_surface)
@@ -1623,15 +1897,17 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         let digits = count.to_string();
         left_header.push(Box::new(
             Rectangle::new()
-                .width(12.0 + 6.0 * digits.len() as f32)
-                .height(16.0)
-                .radius(8.0)
-                .fill(theme::island().surface_container_high)
+                .width(14.0 + 6.5 * digits.len() as f32)
+                .height(18.0)
+                .radius(9.0)
+                .fill(theme::faded(primary, 0.22))
+                .border(1.0, active_hairline(primary))
                 .align_child(Center, Center)
                 .child(
                     Text::new(digits)
-                        .size(theme::text::LABEL_SMALL)
-                        .color(theme::island().on_surface_variant)
+                        .tabular()
+                        .size(11.0)
+                        .color(primary)
                         .weight(theme::text::SEMIBOLD),
                 ),
         ));
@@ -1642,12 +1918,21 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
     )];
 
     if count > 0 {
+        let clear_label = Text::new("Clear all")
+            .size(11.5)
+            .color(theme::island().on_surface)
+            .weight(theme::text::MEDIUM);
+        let clear_w = match clear_label.width() {
+            kanade_runtime::Size::Fixed(w) => w + 22.0,
+            _ => 68.0,
+        };
         header_children.push(Box::new(
             Rectangle::new()
-                .width(66.0)
+                .width(clear_w)
                 .height(NOTIF_HEADER_H)
                 .radius(NOTIF_HEADER_H / 2.0)
                 .fill(theme::island().surface_container)
+                .border(1.0, hairline())
                 .align_child(Center, Center)
                 .border_if(ring == Some(&At::ClearNotifs))
                 .cursor(Cursor::Pointer)
@@ -1655,12 +1940,7 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
                 .on_click(super::on_left(|| {
                     click(Act::Press(At::ClearNotifs));
                 }))
-                .child(
-                    Text::new("Clear all")
-                        .size(theme::text::LABEL_SMALL)
-                        .color(theme::island().on_surface_variant)
-                        .weight(theme::text::MEDIUM),
-                ),
+                .child(clear_label),
         ));
     }
 
@@ -1675,24 +1955,20 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
             Rectangle::new()
                 .width(WIDTH)
                 .height(NOTIF_EMPTY_H)
-                .radius(16.0)
+                .radius(CARD_RADIUS)
+                .continuous()
                 .fill(theme::island().surface_container)
-                .padding(Padding {
-                    top: 0.0,
-                    right: 14.0,
-                    bottom: 0.0,
-                    left: 14.0,
-                })
-                .align_child(Start, Center)
+                .border(1.0, hairline())
+                .align_child(Center, Center)
                 .child(
                     Row::new(children![
-                        Icon::Bell.on(16.0, theme::island().on_surface_variant),
+                        Icon::Bell.on(15.0, theme::island().on_surface_variant),
                         Text::new("No notifications")
                             .size(theme::text::LABEL_SMALL)
                             .color(theme::island().on_surface_variant)
                             .weight(theme::text::MEDIUM)
                     ])
-                    .gap(10.0)
+                    .gap(8.0)
                     .align(Center),
                 ),
         )
@@ -1733,7 +2009,7 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
                     .width(3.0)
                     .height(bar_len)
                     .radius(radius::HAIRLINE)
-                    .fill(theme::island().surface_container_high)
+                    .fill(theme::faded(theme::island().on_surface_variant, 0.45))
                     .translate(WIDTH - 4.0, bar_y),
             ));
         }
@@ -1748,6 +2024,7 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
 
 fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     let id = n.id;
+    let critical = n.urgency == Urgency::Critical;
     let toast = notifications::toast(n);
     let app = if toast.app.is_empty() {
         "Notification"
@@ -1761,20 +2038,49 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         toast.summary.as_str()
     };
 
-    let text_w = WIDTH - 20.0 - 32.0 - 10.0 - 26.0 - 8.0;
+    let tile_side = 36.0;
+    let dismiss_side = 24.0;
+    let text_w = WIDTH - 24.0 - tile_side - 10.0 - dismiss_side - 8.0;
+
+    let mut meta_left: Vec<Box<dyn Widget>> = Vec::new();
+    if critical {
+        let urgent_txt = Text::new("Urgent")
+            .size(10.0)
+            .color(theme::signals().critical)
+            .weight(theme::text::SEMIBOLD);
+        let urgent_w = match urgent_txt.width() {
+            kanade_runtime::Size::Fixed(w) => w + 12.0,
+            _ => 48.0,
+        };
+        meta_left.push(Box::new(
+            Rectangle::new()
+                .width(urgent_w)
+                .height(15.0)
+                .radius(7.5)
+                .fill(theme::faded(theme::signals().critical, 0.22))
+                .align_child(Center, Center)
+                .child(urgent_txt),
+        ));
+    }
+    meta_left.push(Box::new(
+        Text::new(app)
+            .size(11.5)
+            .color(theme::island().on_surface_variant)
+            .weight(theme::text::MEDIUM)
+            .elide(),
+    ));
+
     let mut lines = children![
         Row::new(children![
-            Text::new(app)
-                .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
-                .weight(theme::text::MEDIUM)
-                .elide(),
+            Row::new(meta_left).gap(6.0).align(Center),
             Text::new(time)
-                .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
+                .tabular()
+                .size(11.0)
+                .color(theme::faded(theme::island().on_surface_variant, 0.85))
                 .weight(theme::text::MEDIUM)
         ])
         .width(text_w)
+        .gap(8.0)
         .justify(SpaceBetween)
         .align(Center),
         Text::new(summary)
@@ -1792,35 +2098,60 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     if !body_preview.is_empty() {
         lines.push(Box::new(
             Text::new(body_preview)
-                .size(theme::text::LABEL_SMALL)
+                .size(11.5)
                 .color(theme::island().on_surface_variant)
                 .weight(theme::text::MEDIUM)
+                .wrap()
+                .max_lines(2)
                 .elide(),
         ));
     }
 
+    let tile_frame = Stack::new(children![
+        view::toast_tile(&toast, tile_side, 10.0, &theme::island()),
+        Rectangle::new()
+            .width(tile_side)
+            .height(tile_side)
+            .radius(10.0)
+            .continuous()
+            .border(1.0, hairline())
+    ])
+    .width(tile_side)
+    .height(tile_side);
+
     let dismiss_btn = Rectangle::new()
-        .width(26.0)
-        .height(26.0)
-        .radius(13.0)
+        .width(dismiss_side)
+        .height(dismiss_side)
+        .radius(dismiss_side / 2.0)
+        .fill(theme::island().surface_container_high)
+        .border(1.0, hairline())
         .align_child(Center, Center)
         .cursor(Cursor::Pointer)
         .semantics(|| Semantics::new(Role::Button, "dismiss notification"))
         .on_click(super::on_left(move || {
             Notifications::dismiss(id);
         }))
-        .child(Icon::Dismiss.on(16.0, theme::island().on_surface_variant));
+        .child(Icon::Dismiss.on(13.0, theme::island().on_surface_variant));
+
+    let (card_fill, card_edge) = if critical {
+        let crit = theme::signals().critical;
+        (tinted_card(crit, 0.12), active_hairline(crit))
+    } else {
+        (theme::island().surface_container, hairline())
+    };
 
     Rectangle::new()
         .width(WIDTH)
         .height(NOTIF_ROW_H)
-        .radius(14.0)
-        .fill(theme::island().surface_container)
+        .radius(16.0)
+        .continuous()
+        .fill(card_fill)
+        .border(1.0, card_edge)
         .padding(Padding {
-            top: 8.0,
-            right: 10.0,
-            bottom: 8.0,
-            left: 10.0,
+            top: 9.0,
+            right: 12.0,
+            bottom: 9.0,
+            left: 12.0,
         })
         .align_child(Start, Center)
         .cursor(Cursor::Pointer)
@@ -1829,12 +2160,12 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         }))
         .child(
             Row::new(children![
-                view::toast_tile(&toast, 32.0, 9.0, &theme::island()),
-                Column::new(lines).width(text_w).gap(1.0),
+                tile_frame,
+                Column::new(lines).width(text_w).gap(2.0),
                 dismiss_btn
             ])
-            .width(WIDTH - 20.0)
-            .gap(8.0)
+            .width(WIDTH - 24.0)
+            .gap(9.0)
             .align(Center),
         )
 }
@@ -2369,20 +2700,22 @@ pub fn fit() {
         geometry::CONTROLS.height
     } else {
         let has_media = modules::on("media") && Playback::read().shown.is_some();
-        let media_h = if has_media { 60.0 } else { 44.0 };
+        let media_h = if has_media {
+            MEDIA_PLAYING_H
+        } else {
+            MEDIA_IDLE_H
+        };
         let notif_h = notif_list_height(notif_items().len());
         2.0 * INSET
             + HEADER
-            + SWITCH
+            + RADIO_H
             + SWITCH
             + media_h
-            + (2.0 * TARGET + LEVEL_GAP)
-            + TRACK
+            + SYSTEM_CARD_H
             + POWER_HEIGHT
-            + 1.0
             + NOTIF_HEADER_H
             + notif_h
-            + 9.0 * GAP
+            + 7.0 * GAP
     };
     super::ask(Surface::Controls, height, None);
 }

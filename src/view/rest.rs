@@ -49,23 +49,9 @@ pub(super) fn rest(monitor: &str, content: &Content) -> Option<Rectangle> {
     }
 
     let row = |level: Option<Charge>| {
-        let mut items: Vec<Box<dyn Widget>> = Vec::new();
-
-        if config.rest.clock {
-            items.push(Box::new(
-                Text::new(clock::now(config.clock))
-                    .tabular()
-                    .size(theme::text::LABEL)
-                    .color(theme::island().on_surface)
-                    .weight(theme::text::SEMIBOLD),
-            ));
-        }
-
-        if let Some(charge) = level {
-            items.push(Box::new(battery_readout(charge)));
-        }
-
-        Row::new(items).gap(8.0).align(Center)
+        Row::new(rest_items(config.clock, config.rest.clock, level))
+            .gap(8.0)
+            .align(Center)
     };
 
     // the dots take room from the form: the battery is the first to go where the rest no longer fits
@@ -127,6 +113,48 @@ fn battery_readout(charge: Charge) -> Row {
     parts.push(Box::new(battery_icon(20.0, charge.percent, tone)));
 
     Row::new(parts).gap(4.0).align(Center)
+}
+
+pub(super) fn rest_items(
+    hours: Hours,
+    clock_on: bool,
+    level: Option<Charge>,
+) -> Vec<Box<dyn Widget>> {
+    let mut items: Vec<Box<dyn Widget>> = Vec::new();
+
+    if clock_on {
+        items.push(Box::new(
+            Text::new(clock::now(hours))
+                .tabular()
+                .size(theme::text::LABEL)
+                .color(theme::island().on_surface)
+                .weight(theme::text::SEMIBOLD),
+        ));
+    }
+
+    if let Some(charge) = level {
+        items.push(Box::new(battery_readout(charge)));
+    }
+
+    items
+}
+
+pub(super) fn compact_media_width(playing: bool) -> f32 {
+    let config = config::get();
+    let row = Row::new(rest_items(
+        config.clock,
+        config.rest.clock,
+        shown(config.rest.battery),
+    ))
+    .gap(8.0);
+    let base = match Widget::width(&row) {
+        Size::Fixed(w) => w,
+        _ => 0.0,
+    };
+    let state_w = super::media::compact_state_width(playing);
+    let gap = if base > 0.0 { 8.0 } else { 0.0 };
+
+    28.0 + base + gap + state_w
 }
 
 /*

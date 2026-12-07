@@ -43,7 +43,7 @@ mod rest;
 mod satellites;
 mod shape;
 mod standing;
-mod status;
+pub(crate) mod status;
 mod toast;
 
 pub(crate) use self::covered::covered;
@@ -648,7 +648,15 @@ fn form_holder(
                 island.swap(&monitor.name, now),
                 now,
             )
-            .or_else(|| small_form(island, &content, island.track(&monitor.name), now))
+            .or_else(|| {
+                small_form(
+                    island,
+                    &monitor.name,
+                    &content,
+                    island.track(&monitor.name),
+                    now,
+                )
+            })
             .or_else(|| surface(&monitor.name, &content, island, now))
             .or_else(|| surfaces::tray::strip(&monitor.name, content.presentation))
             .or_else(|| rest(&monitor.name, &content))

@@ -117,9 +117,7 @@ pub(super) fn measure_compact(island: &IslandService) -> HashMap<Id, u16> {
         .activities()
         .map(|activity| {
             let natural = match activity.detail() {
-                Detail::Media(track) => {
-                    68.0 + super::media::compact_state_width(track.playing) + width(&track.title)
-                }
+                Detail::Media(track) => super::rest::compact_media_width(track.playing),
                 Detail::Notification(toast) => {
                     55.0 + width(&toast.summary)
                         + if activity.priority() == crate::island::activity::Priority::Critical {

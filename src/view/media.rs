@@ -24,10 +24,10 @@ use super::shape::{shape, upright};
 use super::standing::{stacked, stacked_tile};
 
 /*
- * art, title, then whether it plays. The art is inset evenly top and bottom and further from the
- * body's round end, which would crowd its corner; the state mark keeps clear of the other end
+ * Compact resting notch during media playback: keeps clock + battery plus only the animated
+ * equalizer strips, hiding album art and track title (full track info lives in hover Controls).
  */
-pub(super) fn media_compact(change: Change, now: Instant) -> Rectangle {
+pub(super) fn media_compact(monitor: &str, change: Change, now: Instant) -> Rectangle {
     if upright() {
         return stacked(children![
             change.art(stacked_tile(), theme::radius::ART_COMPACT),
@@ -35,32 +35,17 @@ pub(super) fn media_compact(change: Change, now: Instant) -> Rectangle {
         ]);
     }
 
-    let shape = shape(Presentation::Compact);
-    let inset = 7.0;
-    let lead = 11.0;
+    let config = config::on(monitor);
+    let mut items = super::rest::rest_items(
+        config.clock,
+        config.rest.clock,
+        super::rest::shown(config.rest.battery),
+    );
+    items.push(Box::new(state(change.to.playing, accent(change.to), now)));
 
     sized(Presentation::Compact)
-        .padding(Padding {
-            top: 0.0,
-            right: 15.0,
-            bottom: 0.0,
-            left: lead,
-        })
-        .align_child(Start, Center)
-        .child(
-            Row::new(children![
-                change.art(shape.height - 2.0 * inset, theme::radius::ART_COMPACT),
-                change
-                    .line(|track| &track.title, theme::island().on_surface)
-                    .size(theme::text::LABEL)
-                    .weight(theme::text::SEMIBOLD)
-                    .elide(),
-                state(change.to.playing, accent(change.to), now),
-            ])
-            .width(Parent)
-            .gap(9.0)
-            .align(Center),
-        )
+        .align_child(Center, Center)
+        .child(Row::new(items).gap(8.0).align(Center))
 }
 
 // the Compact with room for the artist under the title
