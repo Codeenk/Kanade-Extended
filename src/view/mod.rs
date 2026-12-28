@@ -338,10 +338,13 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
 
     let pose = stand.pose(tuck::shape(island.shape(&monitor.name, now), tuck), out);
     let shape = pose.shape;
+    // the clock's strip holds until the body has grown out from under a pointer at its end
     let still = if tuck::tucked(&monitor.name) {
         Some(tuck::REACH)
     } else {
-        island.under(&monitor.name)
+        island
+            .under(&monitor.name)
+            .or(tucking.then_some(tuck::REACH))
     };
     let scene = Scene::new(stand, shell.clone());
     let body_rect = stand.body(pose);

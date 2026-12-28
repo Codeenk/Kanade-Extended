@@ -9,7 +9,7 @@ use crate::graphics::{Gpu, Renderer};
 use crate::timing::{self, Timing};
 use crate::ui_scale;
 
-use super::surface::{Content, OpenWindow, View};
+use super::surface::{Content, OpenWindow, Role, View};
 
 pub(super) enum Clear {
     Gpu,
@@ -25,6 +25,14 @@ impl OpenWindow {
         };
 
         window.visible
+    }
+
+    // whether `content` moves the window to another layer than the one it is on
+    fn relayers(&self, content: &Content) -> bool {
+        matches!(
+            (content, &self.role),
+            (Content::Layer(window), Role::Layer { settings, .. }) if settings.layer != window.layer
+        )
     }
 
     // one frame: run the view, send its settings, draw it and show it
@@ -199,7 +207,9 @@ impl OpenWindow {
 
         /*
          * a window that wants to hide should do so promptly rather than waiting
-         * for a frame callback on a surface that is about to hide.
+         * for a frame callback on a surface that is about to hide. So should one changing
+         * layer: under a fullscreen window a callback comes about once a second, late
+         * enough for a move to Overlay to miss the whole animation it starts
          */
         let ui = ui_scale::ui_scale();
         clock::set(self.frame_clock.probe_now(Instant::now()));
@@ -212,7 +222,7 @@ impl OpenWindow {
 
         clock::clear();
 
-        if !self.shown(&content) {
+        if !self.shown(&content) || self.relayers(&content) {
             self.redraw();
 
             return;
