@@ -7,24 +7,22 @@
 
 use kanade_runtime::service::Service as _;
 use kanade_runtime::ui::{Role, Semantics};
-use kanade_runtime::{Center, Column, Cursor, End, Parent, Rectangle, Row, Text, Widget, children};
+use kanade_runtime::{Center, Column, Cursor, Rectangle, Row, Widget, children};
 
 use crate::sources::pulse::Audio;
 
 use super::WIDTH;
 use super::focus::{Act, At};
-use super::list::{self, GAP, ICON, ICON_GAP, ROW_INSET};
+use super::list::{self, GAP, ICON, ICON_GAP};
 use crate::icon::Icon;
 use crate::sources::audio::{Device, Direction, Level, Mixer, Node, Stream, Switching};
+use crate::surfaces::Outline;
 use crate::surfaces::slider::Slider;
 use crate::theme;
-use crate::theme::space::TARGET;
-
-// room for "100"
-const NUMBER: f32 = 30.0;
 
 // a level's bar, between its icon and its number
-const BAR: f32 = WIDTH - 2.0 * ROW_INSET - ICON - NUMBER - 2.0 * ICON_GAP;
+const MUTE: f32 = 36.0;
+const BAR: f32 = WIDTH - MUTE - ICON_GAP;
 
 // one row, as they show
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -279,69 +277,31 @@ fn level(
     Level { volume, muted }: Level,
     ring: bool,
 ) -> Rectangle {
-    let tone = if muted {
-        theme::island().on_surface_variant
-    } else {
-        theme::island().on_surface
-    };
-
     // as wide as a device's icon, so the names line up
     let icon = Rectangle::new()
-        .width(ICON)
-        .height(TARGET)
+        .width(MUTE)
+        .height(MUTE)
+        .radius(MUTE / 2.0)
+        .fill(theme::island().surface_container_high)
         .align_child(Center, Center)
         .cursor(Cursor::Pointer)
         .semantics(|| Semantics::new(Role::Toggle, "mute").checked(muted))
         .on_click(super::super::on_left(move || {
             super::click(Act::Press(at.clone()));
         }))
-        .child(icon.on(ICON, tone));
+        .child(icon.on(ICON, theme::island().on_surface));
 
-    // only what it plays elides, so it follows the name
-    let mut words = children![
-        Text::new(name)
-            .size(theme::text::LABEL)
-            .color(theme::island().on_surface)
-            .weight(theme::text::SEMIBOLD)
-    ];
+    let tall = list::ROOMY.row - 6.0;
+    let level = slider.wide(BAR, tall, volume, muted, Some((name, detail)));
 
-    if let Some(detail) = detail {
-        words.push(Box::new(
-            Text::new(detail)
-                .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
-                .weight(theme::text::MEDIUM)
-                .elide(),
-        ));
-    }
-
-    let fraction = (f32::from(volume) / 100.0).min(1.0);
-
-    let middle = Column::new(children![
-        Row::new(words).width(Parent).gap(6.0).align(Center),
-        slider.bar(BAR, fraction, tone),
-    ])
-    .width(BAR);
-
-    let number = Rectangle::new()
-        .width(NUMBER)
-        .height(TARGET)
-        .align_child(End, Center)
+    Rectangle::new()
+        .width(list::ROOMY.width)
+        .height(list::ROOMY.row)
+        .align_child(Center, Center)
         .child(
-            Text::new(volume.to_string())
-                .tabular()
-                .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
-                .weight(theme::text::SEMIBOLD),
-        );
-
-    list::ROOMY
-        .frame(
-            Row::new(children![icon, middle, number])
-                .width(Parent)
+            Row::new(children![icon, level.border_if(ring)])
                 .gap(ICON_GAP)
                 .align(Center),
-            ring,
         )
         .semantics(|| Semantics::new(Role::Item, "row").content(name))
 }

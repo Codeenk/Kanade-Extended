@@ -318,9 +318,9 @@ fn chip(label: &str, width: f32, selected: bool, ring: bool, control: Control) -
         );
 
     let chip = if selected {
-        chip.fill(theme::island().surface_container_high)
+        super::lit_face(chip)
     } else {
-        chip.border(1.0, theme::island().surface_container_high)
+        super::pill_face(chip)
     };
 
     Box::new(chip.border_if(ring))
@@ -722,13 +722,7 @@ fn volume(width: f32, accent: Color, ring: bool) -> Rectangle {
         }))
         .child(icon.draw(20.0));
 
-    let tone = if muted {
-        theme::island().on_surface_variant
-    } else {
-        accent
-    };
-
-    let bar = Slider::Speaker.bar_ringed(width, f32::from(percent) / 100.0, tone, ring);
+    let bar = Slider::Speaker.wide(width, TARGET, percent, muted, None);
 
     level(Row::new(children![speaker, bar])).border_if(ring)
 }

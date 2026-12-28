@@ -53,13 +53,16 @@ pub fn release_visit() {
 }
 
 /*
- * the face every pill-shaped control shares, the Notifications footer's, the Calendar's Add and
- * an empty state's Open Settings: one lifted fill and one outline, so no pill reads as another's
- * kind
+ * the face every pill and button shares, on every Surface: one lifted fill and no outline, the
+ * outline being the keyboard's ring
  */
 fn pill_face(pill: Rectangle) -> Rectangle {
-    pill.fill(theme::island().surface_container)
-        .border(1.0, theme::island().outline)
+    pill.fill(theme::island().surface_container_high)
+}
+
+// the face of one that is on or chosen, lit with the accent
+fn lit_face(pill: Rectangle) -> Rectangle {
+    pill.fill(theme::lit(theme::island()))
 }
 
 /*

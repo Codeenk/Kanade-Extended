@@ -1054,11 +1054,9 @@ fn head(monitor: &str, group: &Group, ring: Option<usize>) -> Rectangle {
         .identity(("head", group.key))
         .cursor(Cursor::Pointer);
 
-    let head = if ring == Some(0) {
-        head.border(RING, theme::island().on_surface)
-    } else {
-        head.border(1.0, theme::island().surface_container_high)
-    };
+    let head = head
+        .fill(theme::island().surface_container)
+        .border_if(ring == Some(0));
 
     let press = Press::Toggle(group.key);
     let clicked = monitor.to_owned();
@@ -1254,7 +1252,7 @@ fn footer(monitor: &str, dnd: bool, any: bool, ring: Option<usize>) -> Row {
         .align(Center)
 }
 
-// outlined, the ring in place of the outline; none to press leaves it faded and not pressable
+// a pill, the ring around it; none to press leaves it faded and not pressable
 fn pill(
     monitor: &str,
     child: impl Widget + 'static,

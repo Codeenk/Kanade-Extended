@@ -13,8 +13,8 @@ use super::focus::{Act, At};
 use crate::icon::Icon;
 use crate::island::geometry;
 use crate::sources::system::Radio;
+use crate::surfaces::Outline;
 use crate::surfaces::glide;
-use crate::surfaces::{Outline, RING};
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, DISABLED, radius};
 
@@ -204,7 +204,7 @@ impl Rows {
         Stack::new(layers).width(self.width).height(LIST)
     }
 
-    // a row's shape around `content`, filled while the ring is on it
+    // a row's card around `content`
     pub fn frame(self, content: Row, ring: bool) -> Rectangle {
         let row = Rectangle::new()
             .width(self.width)
@@ -219,11 +219,7 @@ impl Rows {
             .align_child(Start, Center)
             .child(content);
 
-        if ring {
-            row.fill(theme::island().surface_container).border_if(true)
-        } else {
-            row
-        }
+        row.fill(theme::island().surface_container).border_if(ring)
     }
 
     // what it means, in the middle of where the rows go
@@ -417,7 +413,7 @@ pub fn label(text: &str) -> Text {
         .weight(theme::text::SEMIBOLD)
 }
 
-// outlined, the ring in place of the outline; none to press leaves it faded and not pressable
+// a pill, the ring around it; none to press leaves it faded and not pressable
 pub fn pill(
     node: &'static str,
     child: Text,
@@ -439,11 +435,7 @@ pub fn pill(
         .semantics(|| Semantics::new(Role::Button, node).disabled(act.is_none()))
         .child(child);
 
-    let pill = if ring {
-        pill.border(RING, theme::island().on_surface)
-    } else {
-        pill.border(1.0, theme::island().surface_container_high)
-    };
+    let pill = super::super::pill_face(pill).border_if(ring);
 
     match act {
         Some(act) => pill

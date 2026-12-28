@@ -1017,7 +1017,6 @@ fn sign_in_pill(monitor: &str) -> Rectangle {
             .height(ADD_HEIGHT)
             .radius(ADD_HEIGHT / 2.0),
     )
-    .border(1.0, ink)
     .align_child(Center, Center)
     .cursor(Cursor::Pointer)
     .semantics(|| Semantics::new(Role::Button, "sign-in").label("Sign in to Google Calendar"))
@@ -1115,7 +1114,7 @@ fn chip(label: &str, node: &'static str, ink: kanade_runtime::Color) -> Rectangl
         .width(CHIP_WIDTH)
         .height(CHIP_HEIGHT)
         .radius(CHIP_HEIGHT / 2.0)
-        .border(1.0, ink)
+        .fill(theme::island().surface_container_high)
         .clip()
         .align_child(Center, Center)
         .cursor(Cursor::Pointer)
@@ -1123,7 +1122,7 @@ fn chip(label: &str, node: &'static str, ink: kanade_runtime::Color) -> Rectangl
         .child(
             Text::new(label)
                 .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface)
+                .color(ink)
                 .weight(theme::text::SEMIBOLD),
         )
 }
@@ -1181,9 +1180,8 @@ fn row(monitor: &str, event: &Occurrence, day: NaiveDate, ring: bool) -> Rectang
     let content: Box<dyn Widget> = match &event.added {
         Some(stem) => {
             let (monitor, was, stem) = (monitor.to_owned(), event.clone(), stem.clone());
-            let quiet = theme::island().outline;
 
-            let edit = chip("Edit", "edit", quiet).on_click(super::on_left({
+            let edit = chip("Edit", "edit", theme::island().on_surface).on_click(super::on_left({
                 let (monitor, was) = (monitor.clone(), was.clone());
 
                 move || edit(&monitor, &was)

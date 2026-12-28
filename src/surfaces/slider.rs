@@ -9,7 +9,7 @@ use crate::sources::brightness::Brightness;
 use crate::sources::pulse::Audio;
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Center, Color, Cursor, Rectangle, Scroll, Stack, Start, Text, children, request_frame,
+    Center, Cursor, End, Padding, Rectangle, Row, Scroll, Stack, Start, Text, children,
 };
 use kanade_runtime::{MutexExt, Widget, service::Service};
 
@@ -17,15 +17,13 @@ use crate::modules;
 use crate::sources::audio::{self, Mixer, Node};
 use crate::surfaces::Outline;
 use crate::theme;
-use crate::theme::space::TARGET;
-use crate::view::bar;
 
 // percent per wheel line
 const WHEEL: f32 = 5.0;
 
-// the thumb's width, and how long it stays after the last drag or wheel line
-const THUMB: f32 = 14.0;
-const THUMB_STAYS: Duration = Duration::from_millis(700);
+// a wide slider's room at each end, and its number's
+const WIDE_INSET: f32 = 14.0;
+const WIDE_NUMBER: f32 = 30.0;
 
 // how long an asked level stands for the device's own
 const ASKED_FOR: Duration = Duration::from_millis(300);
@@ -63,64 +61,111 @@ impl Slider {
         }
     }
 
-    // its bar `width` wide and `fraction` filled, pressed or dragged along to set it
-    pub fn bar(self, width: f32, fraction: f32, tone: Color) -> Rectangle {
-        self.bar_ringed(width, fraction, tone, false)
-    }
-
     /*
-     * the same, with a thumb at the end of the fill while the ring is on it or it was just set by
-     * a drag or the wheel, so the handle shows when it is being used and the track is quiet when
-     * it is not
+     * the level as a thick pill `width` wide, filled from the left and pressed or dragged along to
+     * set it, with what it is named at its start and its number at its end
      */
-    pub fn bar_ringed(self, width: f32, fraction: f32, tone: Color, ring: bool) -> Rectangle {
-        let held = ASKED
-            .locked()
-            .as_ref()
-            .is_some_and(|asked| asked.slider == self && asked.at.elapsed() < THUMB_STAYS);
+    pub fn wide(
+        self,
+        width: f32,
+        height: f32,
+        percent: u8,
+        muted: bool,
+        label: Option<(&str, Option<&str>)>,
+    ) -> Rectangle {
+        let fraction = if muted {
+            0.0
+        } else {
+            (f32::from(percent) / 100.0).min(1.0)
+        };
+        let roles = theme::island();
+        let filled = width * fraction;
+        let radius = (height / 2.0).min(TALL_RADIUS);
 
-        // the thumb goes a moment after the last move, so one more frame draws it away
-        if held {
-            request_frame();
+        let mut layers = children![Rectangle::new().width(width).height(height)];
+
+        if filled > 0.0 {
+            layers.push(Box::new(
+                Rectangle::new()
+                    .width(filled.max(radius))
+                    .height(height)
+                    .radius(radius.min(filled.max(radius) / 2.0))
+                    .fill(theme::lit(roles)),
+            ));
         }
 
-        let track: Box<dyn Widget> = if ring || held {
-            let at = (width * fraction.clamp(0.0, 1.0) - THUMB / 2.0)
-                .clamp(0.0, (width - THUMB).max(0.0));
+        let inner = width - 2.0 * WIDE_INSET;
+        let mut words: Vec<Box<dyn Widget>> = Vec::new();
 
-            Box::new(
-                Stack::new(children![
-                    Rectangle::new()
-                        .width(width)
-                        .height(TARGET)
-                        .align_child(Start, Center)
-                        .child(bar(width, fraction, tone)),
-                    Rectangle::new()
-                        .width(THUMB)
-                        .height(THUMB)
-                        .radius(THUMB / 2.0)
-                        .fill(theme::island().on_surface)
-                        .border(1.5, theme::island().surface)
-                        .translate(at, (TARGET - THUMB) / 2.0),
-                ])
+        if let Some((name, detail)) = label {
+            words.push(Box::new(
+                Text::new(name)
+                    .size(theme::text::LABEL)
+                    .color(roles.on_surface)
+                    .weight(theme::text::SEMIBOLD),
+            ));
+
+            if let Some(detail) = detail {
+                words.push(Box::new(
+                    Text::new(detail)
+                        .size(theme::text::LABEL_SMALL)
+                        .color(theme::faded(roles.on_surface, 0.72))
+                        .weight(theme::text::MEDIUM)
+                        .elide(),
+                ));
+            }
+        }
+
+        layers.push(Box::new(
+            Rectangle::new()
                 .width(width)
-                .height(TARGET),
-            )
-        } else {
-            Box::new(bar(width, fraction, tone))
-        };
+                .height(height)
+                .padding(Padding {
+                    top: 0.0,
+                    right: WIDE_INSET,
+                    bottom: 0.0,
+                    left: WIDE_INSET,
+                })
+                .align_child(Start, Center)
+                .child(
+                    Row::new(children![
+                        Rectangle::new()
+                            .width(inner - WIDE_NUMBER)
+                            .height(height)
+                            .clip()
+                            .align_child(Start, Center)
+                            .child(Row::new(words).gap(6.0).align(Center)),
+                        Rectangle::new()
+                            .width(WIDE_NUMBER)
+                            .height(height)
+                            .align_child(End, Center)
+                            .child(
+                                Text::new(percent.to_string())
+                                    .tabular()
+                                    .size(theme::text::LABEL)
+                                    .color(roles.on_surface)
+                                    .weight(theme::text::SEMIBOLD),
+                            ),
+                    ])
+                    .align(Center),
+                ),
+        ));
 
         Rectangle::new()
             .width(width)
-            .height(TARGET)
-            .align_child(Start, Center)
+            .height(height)
+            .radius(radius)
+            .continuous()
+            .fill(roles.surface_container)
+            .clip()
+            .align_child(Start, Start)
             .cursor(Cursor::Pointer)
             .semantics(|| Semantics::new(Role::Slider, self.name()).level(fraction))
             .on_drag(move |point| {
                 crate::view::claim();
                 self.set((point.x / width * 100.0).round().clamp(0.0, 100.0) as u8);
             })
-            .child(track)
+            .child(Stack::new(layers).width(width).height(height))
     }
 
     /*

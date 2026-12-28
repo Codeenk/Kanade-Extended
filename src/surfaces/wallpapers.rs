@@ -871,9 +871,9 @@ fn footer(monitor: &str, pick: &Pick, found: &[PathBuf], all: usize) -> Row {
         .child(label);
 
     let pill = if pick.shuffle {
-        pill.border(RING, theme::island().on_surface)
+        super::lit_face(pill)
     } else {
-        pill.border(1.0, theme::island().surface_container_high)
+        super::pill_face(pill)
     };
 
     // another than the one showing needs two

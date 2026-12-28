@@ -231,7 +231,7 @@ pub fn tiled(row: Vec<Box<dyn Widget>>, pills: Row) -> Rectangle {
         )
 }
 
-// its icon in a knob, then its name; filled while the ring is on it. `node` is what `kanade ui` names it
+// its icon in a knob, then its name, on a card. `node` is what `kanade ui` names it
 pub fn tile(
     node: &'static str,
     icon: Icon,
@@ -268,14 +268,10 @@ pub fn tile(
             .align(Center),
         );
 
-    if ring {
-        tile.fill(theme::island().surface_container).border_if(true)
-    } else {
-        tile
-    }
+    tile.fill(theme::island().surface_container).border_if(ring)
 }
 
-// outlined, the ring in place of the outline. `node` is what `kanade ui` names it
+// a pill, the ring around it. `node` is what `kanade ui` names it
 pub fn pill(
     node: &'static str,
     label: &'static str,
@@ -303,11 +299,7 @@ pub fn pill(
                 .weight(theme::text::SEMIBOLD),
         );
 
-    if ring {
-        pill.border_if(true)
-    } else {
-        pill.border(1.0, theme::island().surface_container_high)
-    }
+    super::pill_face(pill).border_if(ring)
 }
 
 // pills side by side along the bottom of the body

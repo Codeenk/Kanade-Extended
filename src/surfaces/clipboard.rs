@@ -913,10 +913,11 @@ fn footer(search: &Search, found: usize, all: usize, pinned: usize) -> Row {
             label,
         ));
 
+    let pill = super::pill_face(pill);
     let pill = if search.clear {
         pill.border(RING, ink)
     } else {
-        pill.border(1.0, theme::island().surface_container_high)
+        pill
     };
 
     // kept for the hold, so a press by name, which is a tap, clears nothing
