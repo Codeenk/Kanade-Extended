@@ -17,3 +17,5 @@ The Controls switches were a fixed list: Wi-Fi, Bluetooth, caffeine, Do Not Dist
 - No drag to reorder yet: the runtime reports a drag only as moves with no release, so a drag editor needs a pointer-capture primitive first. Move buttons do the same by keyboard and pointer.
 - Hidden tiles keep their actions on the CLI (`kanade focus`, `kanade night-light`, `kanade battery limit`).
 - The keyboard grid's tile rows come from the same layout as the drawing, so the ring cannot point at a tile that is not there.
+
+Update 2026-12-28: the arranging screen and the header's pencil are removed. The Control Center has a fixed layout, so arranging changed nothing on it. `controls.tiles` still loads, with no effect on the layout.

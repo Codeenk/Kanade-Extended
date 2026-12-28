@@ -381,10 +381,10 @@ impl Anchor {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Accent {
     // black and white, whatever the wallpaper is
-    #[default]
     Mono,
 
     // the desktop's colors, as derived from the wallpaper
+    #[default]
     System,
 
     Custom(Color),

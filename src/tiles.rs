@@ -53,20 +53,6 @@ impl Tile {
         }
     }
 
-    // as the Surface and Settings word it
-    pub fn label(self) -> &'static str {
-        match self {
-            Tile::Wifi => "Wi-Fi",
-            Tile::Bluetooth => "Bluetooth",
-            Tile::Caffeine => "Caffeine",
-            Tile::Dnd => "Do Not Disturb",
-            Tile::NightLight => "Night Light",
-            Tile::Focus => "Focus",
-            Tile::ChargeLimit => "Limit Charge",
-            Tile::PowerProfile => "Power Profile",
-        }
-    }
-
     // a radio opens its sub-surface by a chevron, which a round button has no room for
     pub fn sizes(self) -> &'static [Size] {
         match self {
@@ -255,36 +241,6 @@ pub fn rows(list: &[Placed]) -> Vec<Vec<Placed>> {
     rows
 }
 
-/*
- * the width of each tile of a row `total` wide with `gap` between: a round button is `icon` wide,
- * and what is left is shared as two halves, so a lone half keeps its width
- */
-pub fn widths(row: &[Placed], total: f32, gap: f32, icon: f32) -> Vec<f32> {
-    let icons = row
-        .iter()
-        .filter(|placed| placed.size == Size::Icon)
-        .count();
-    let weight: u32 = row.iter().map(|placed| placed.size.weight()).sum();
-
-    let room = total - gap * row.len().saturating_sub(1) as f32 - icon * icons as f32;
-    let unit = room / weight.max(ROOM) as f32;
-
-    row.iter()
-        .map(|placed| match placed.size {
-            Size::Icon => icon,
-            size => unit * size.weight() as f32,
-        })
-        .collect()
-}
-
-// the tiles not in `list`
-pub fn missing(list: &[Placed]) -> Vec<Tile> {
-    Tile::ALL
-        .into_iter()
-        .filter(|tile| list.iter().all(|placed| placed.tile != *tile))
-        .collect()
-}
-
 // `text`'s tile in its next size, none for text that is no tile; for Settings' size button
 pub fn cycled(text: &str) -> Option<String> {
     let placed = Placed::parse(text).ok()?;
@@ -296,53 +252,6 @@ pub fn cycled(text: &str) -> Option<String> {
 }
 
 // the edits an editor makes: each gives the new list, or none when it would not fit or not apply
-
-// the tile at `at` swapped with its neighbor, `by` places away
-pub fn moved(list: &[Placed], at: usize, by: isize) -> Option<Vec<Placed>> {
-    let to = at.checked_add_signed(by).filter(|&to| to < list.len())?;
-    let mut list = list.to_vec();
-
-    list.swap(at, to);
-    fits(&list).then_some(list)
-}
-
-pub fn resized(list: &[Placed], at: usize, size: Size) -> Option<Vec<Placed>> {
-    let mut list = list.to_vec();
-    let placed = list.get_mut(at)?;
-
-    if !placed.tile.sizes().contains(&size) || placed.size == size {
-        return None;
-    }
-
-    placed.size = size;
-    fits(&list).then_some(list)
-}
-
-// the tile at `at` taken out, unless it is the last
-pub fn removed(list: &[Placed], at: usize) -> Option<Vec<Placed>> {
-    if list.len() < 2 || at >= list.len() {
-        return None;
-    }
-
-    let mut list = list.to_vec();
-
-    list.remove(at);
-    fits(&list).then_some(list)
-}
-
-// `tile` at the end, at half width, else as an icon, whichever fits first
-pub fn added(list: &[Placed], tile: Tile) -> Option<Vec<Placed>> {
-    if list.iter().any(|placed| placed.tile == tile) {
-        return None;
-    }
-
-    [Size::Half, Size::Icon].into_iter().find_map(|size| {
-        let mut next = list.to_vec();
-
-        next.push(Placed { tile, size });
-        (tile.sizes().contains(&size) && fits(&next)).then_some(next)
-    })
-}
 
 #[cfg(test)]
 mod tests {
@@ -406,72 +315,10 @@ mod tests {
 
     // a half beside round buttons keeps the width its words need, the radios' too
     #[test]
-    fn a_half_keeps_room_for_its_words() {
-        let list = parse(&list(&[
-            "wifi",
-            "bluetooth",
-            "caffeine:icon",
-            "dnd:icon",
-            "focus:icon",
-            "night-light:icon",
-        ]))
-        .unwrap();
-
-        for row in pack(&list) {
-            for (placed, width) in row.iter().zip(widths(&row, 400.0, 8.0, 48.0)) {
-                assert!(placed.size != Size::Half || width >= 160.0);
-            }
-        }
-
-        // the three icons of a row with no half
-        assert_eq!(pack(&list).last().map(Vec::len), Some(3));
-    }
-
-    #[test]
     fn a_size_button_walks_the_sizes_a_tile_has() {
         assert_eq!(cycled("focus").as_deref(), Some("focus:full"));
         assert_eq!(cycled("focus:icon").as_deref(), Some("focus"));
         assert_eq!(cycled("wifi:full").as_deref(), Some("wifi"));
         assert_eq!(cycled("nope"), None);
-    }
-
-    #[test]
-    fn a_row_fills_its_width() {
-        let row =
-            pack(&parse(&list(&["night-light", "charge-limit", "focus:icon"])).unwrap()).remove(0);
-        let widths = widths(&row, 400.0, 8.0, 48.0);
-
-        assert_eq!(widths.iter().sum::<f32>() + 16.0, 400.0);
-    }
-
-    #[test]
-    fn an_edit_that_would_overflow_is_refused() {
-        let full = parse(&list(&[
-            "wifi:full",
-            "bluetooth:full",
-            "dnd:full",
-            "caffeine:icon",
-            "focus:icon",
-            "night-light:icon",
-        ]))
-        .unwrap();
-
-        assert!(added(&full, Tile::ChargeLimit).is_none());
-        assert!(removed(&full, 0).is_some());
-        assert!(removed(&full[..1], 0).is_none());
-
-        let halves = parse(&list(&[
-            "wifi",
-            "bluetooth",
-            "dnd",
-            "focus",
-            "caffeine",
-            "night-light",
-        ]))
-        .unwrap();
-
-        assert!(resized(&halves, 0, Size::Full).is_none());
-        assert!(moved(&halves, 0, -1).is_none());
-        assert!(moved(&halves, 0, 1).is_some());
     }
 }

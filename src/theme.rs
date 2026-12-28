@@ -179,6 +179,14 @@ pub fn accented(roles: ThemeRoles, accent: Accent, light: bool) -> ThemeRoles {
     mono
 }
 
+// how much of the accent a large lit area takes: enough to read as on, too little to glare
+const LIT: f32 = 0.42;
+
+// the fill of what is on across a large area, a tile or a slider's level; `on_surface` reads on it
+pub fn lit(roles: ThemeRoles) -> Color {
+    over(faded(roles.primary, LIT), roles.surface)
+}
+
 // the Island's roles, the same whatever `appearance.tone` is: tinted by the wallpaper, dark or
 // light as `appearance.finish` says
 pub fn island() -> ThemeRoles {
@@ -518,6 +526,18 @@ pub fn channels(color: Color) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_reads_on_a_lit_tile() {
+        for light in [false, true] {
+            for hex in ["#000000", "#ffffff", "#7aa2f7", "#ffd84d"] {
+                let base = if light { ISLAND_LIGHT } else { ISLAND_DARK };
+                let roles = accented(base, Accent::parse(hex).unwrap(), light);
+
+                assert!(contrast(roles.on_surface, lit(roles)) >= 3.0, "{hex} {light}");
+            }
+        }
+    }
 
     #[test]
     fn mono_keeps_no_wallpaper_color() {

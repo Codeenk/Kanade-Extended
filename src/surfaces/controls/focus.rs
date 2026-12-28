@@ -13,7 +13,6 @@ use crate::sources::power::Profile;
 use crate::sources::wifi::{self, Secret};
 use crate::surfaces::grid::moved;
 use crate::surfaces::ring::Ring;
-use crate::tiles::{Placed, Size, Tile};
 
 // a password is at most 64 characters, the WPA key itself as hex
 const MOST_SECRET: usize = 64;
@@ -32,19 +31,14 @@ pub enum Subsurface {
 
     // the sound devices and the apps playing or recording
     Audio,
-
-    // the tiles being arranged: the draft, not yet saved, and the one chosen (ADR 0067)
-    Arrange { draft: Vec<Placed>, chosen: usize },
 }
 
 // what the ring can be on, by what it is rather than where, so a network moving keeps it
 #[derive(Debug, Clone, PartialEq)]
 pub enum At {
-    // the top level: the header's Stop sharing while a PipeWire cast runs and its pencil, which
-    // arranges the tiles, then a radio's switch's knob and the rest of its tile, which opens its
-    // sub-surface
+    // the top level: the header's Stop sharing while a PipeWire cast runs, then a radio's switch's
+    // knob and the rest of its tile, which opens its sub-surface
     Stop,
-    Edit,
     WifiSwitch,
     Wifi,
     BluetoothSwitch,
@@ -98,18 +92,6 @@ pub enum At {
 
     // the row under a playing app's level, pressed to move it to the next output
     Route(Node),
-
-    /*
-     * the arrangement's: a tile to choose, what moves, resizes or takes out the chosen one, a tile
-     * to bring back, and saving
-     */
-    Pick(Tile),
-    Earlier,
-    Later,
-    Resize(Size),
-    Remove,
-    Add(Tile),
-    Done,
 }
 
 impl At {
@@ -189,14 +171,9 @@ fn grid(
             let mut grid = Vec::new();
 
             // the header's, above the rest and apart from where the ring starts
-            let mut header = Vec::new();
-
             if stop {
-                header.push((At::Stop, 0.8));
+                grid.push(vec![(At::Stop, 0.8)]);
             }
-
-            header.push((At::Edit, 0.99));
-            grid.push(header);
 
             // the radios, then the media block beside its sliders, then the quick toggles
             let mut rows = rows.into_iter();
@@ -253,13 +230,6 @@ fn grid(
             grid.extend(rows);
             grid
         }
-        // `rows` are the tiles, the toolbar and the hidden ones
-        Some(Subsurface::Arrange { .. }) => {
-            let mut grid = vec![vec![(At::Back, 0.0), (At::Done, 1.0)]];
-
-            grid.extend(rows);
-            grid
-        }
         // typing has no ring
         Some(Subsurface::Password { .. }) => Vec::new(),
     }
@@ -312,9 +282,9 @@ impl Focus {
     fn header(&self, grid: &[Vec<(At, f32)>]) -> usize {
         let top = grid
             .first()
-            .is_some_and(|row| row.iter().any(|(at, _)| *at == At::Edit));
+            .is_some_and(|row| row.iter().any(|(at, _)| *at == At::Stop));
 
-        usize::from(self.listing() || top || matches!(self.sub, Some(Subsurface::Arrange { .. })))
+        usize::from(self.listing() || top)
     }
 
     // what the ring shows on in `grid`, none while it hides
@@ -348,24 +318,6 @@ impl Focus {
         }
     }
 
-    // into the arrangement of `draft`, its first tile chosen
-    pub fn arrange(self, draft: Vec<Placed>) -> Focus {
-        Focus {
-            ring: self.ring.top(),
-            sub: Some(Subsurface::Arrange { draft, chosen: 0 }),
-            offset: 0.0,
-            notif_offset: self.notif_offset,
-        }
-    }
-
-    // the arrangement now `draft`, with `chosen` chosen
-    pub fn arranged(self, draft: Vec<Placed>, chosen: usize) -> Focus {
-        Focus {
-            sub: Some(Subsurface::Arrange { draft, chosen }),
-            ..self
-        }
-    }
-
     // into the password for `ssid`, typed from nothing
     pub fn into_password(self, ssid: &str) -> Focus {
         Focus {
@@ -396,12 +348,6 @@ impl Focus {
             },
             Some(Subsurface::Audio) => Focus {
                 ring: self.ring.onto(At::Audio),
-                sub: None,
-                offset: 0.0,
-                notif_offset: self.notif_offset,
-            },
-            Some(Subsurface::Arrange { .. }) => Focus {
-                ring: self.ring.onto(At::Edit),
                 sub: None,
                 offset: 0.0,
                 notif_offset: self.notif_offset,

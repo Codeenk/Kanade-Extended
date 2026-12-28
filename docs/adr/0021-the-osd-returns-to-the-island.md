@@ -48,3 +48,5 @@ ADR 0007 moved volume, brightness and mic changes into an Overlay pill of their 
 ## Update, 2026-12-28
 
 A covered output's Island is no longer hidden. Unmerged, on a top or bottom edge, it stays on the Overlay layer tucked into a small clock that draws no media, and springs out for the pointer, an alert, the OSD or an open Surface (`src/view/tuck.rs`). Side edges and a merged Dock hide as before.
+
+Update 2026-12-28: a critical Banner no longer suppresses the OSD. It stays until dismissed, which hid every volume and brightness change for as long as it was up.

@@ -59,11 +59,9 @@ use crate::sources::system::Radio;
 use crate::sources::wifi::{self as wireless, Failure, Join, Link, Networks, Security};
 use crate::surfaces::slider;
 use crate::theme::space::INSET;
-use crate::theme::{self, DISABLED, ThemeRoles, radius};
-use crate::tiles::{self, Placed, Tile};
+use crate::theme::{self, DISABLED, radius};
 use crate::view::{self, rise};
 
-mod arrange;
 mod audio;
 mod bluetooth;
 mod focus;
@@ -75,9 +73,6 @@ const WIDTH: f32 = geometry::CONTROLS.width - 2.0 * INSET;
 
 const HEADER: f32 = 44.0;
 const GAP: f32 = 8.0;
-
-// the small round buttons of the header
-const BUTTON: f32 = 32.0;
 
 // the Stop sharing pill
 const STOP: f32 = 96.0;
@@ -204,7 +199,6 @@ pub fn surface(
         Some(Subsurface::Audio) => {
             audio::sound(&mixer(), *Switching::read(), focus.offset, ring.as_ref())
         }
-        Some(Subsurface::Arrange { draft, chosen }) => arrange::view(draft, *chosen, ring.as_ref()),
     };
 
     let body_height = if focus.sub.is_some() {
@@ -249,33 +243,6 @@ fn sharing() -> Option<BTreeSet<u64>> {
         .filter(|sessions| !sessions.is_empty())
 }
 
-/*
- * whether a tile has a place now: Focus needs its Module, the charge limit a battery that supports
- * it. The rest keep their place, faded, when they cannot act
- */
-#[allow(dead_code)]
-fn visible(tile: Tile) -> bool {
-    match tile {
-        Tile::Focus => modules::on("focus"),
-        Tile::ChargeLimit => charge_limit().is_some(),
-        Tile::PowerProfile => modules::on("power"),
-        _ => true,
-    }
-}
-
-// the tiles that show, in the rows `controls.tiles` packs them into
-#[allow(dead_code)]
-fn layout() -> Vec<Vec<Placed>> {
-    let list: Vec<Placed> = config::get()
-        .tiles
-        .iter()
-        .copied()
-        .filter(|placed| visible(placed.tile))
-        .collect();
-
-    tiles::rows(&list)
-}
-
 // the targets of the symmetrical top-level tiles: Row 1 (50/50 Wi-Fi + Bluetooth), Row 2 (4 quick toggles)
 fn tile_rows() -> Vec<Vec<(At, f32)>> {
     let radio_w = (WIDTH - SWITCH_GAP) / 2.0;
@@ -301,35 +268,6 @@ fn tile_rows() -> Vec<Vec<(At, f32)>> {
     ]
 }
 
-// what the ring is on for a tile that is one target
-#[allow(dead_code)]
-fn target(tile: Tile) -> At {
-    match tile {
-        Tile::Wifi => At::Wifi,
-        Tile::Bluetooth => At::Bluetooth,
-        Tile::Caffeine => At::Caffeine,
-        Tile::Dnd => At::Dnd,
-        Tile::NightLight => At::NightLight,
-        Tile::Focus => At::Focus,
-        Tile::ChargeLimit => At::ChargeLimit,
-        Tile::PowerProfile => At::PowerProfile,
-    }
-}
-
-// the icon a tile has, on the Surface and in its arrangement
-fn icon(tile: Tile) -> Icon {
-    match tile {
-        Tile::Wifi => Icon::Wifi,
-        Tile::Bluetooth => Icon::Bluetooth,
-        Tile::Caffeine => Icon::Cup,
-        Tile::Dnd => Icon::Moon,
-        Tile::NightLight => Icon::Sunset,
-        Tile::Focus => Icon::Focus,
-        Tile::ChargeLimit => Icon::BatteryLimit,
-        Tile::PowerProfile => Icon::Bolt,
-    }
-}
-
 // the targets a listing sub-surface lists under its header, or the tiles', read now
 fn rows(sub: Option<&Subsurface>) -> Vec<Vec<(At, f32)>> {
     match sub {
@@ -337,7 +275,6 @@ fn rows(sub: Option<&Subsurface>) -> Vec<Vec<(At, f32)>> {
         Some(Subsurface::Wifi) => wifi::rows(Connectivity::read().wifi, &Networks::read()),
         Some(Subsurface::Bluetooth) => bluetooth::rows(&Adapter::read(), &Prompt::read()),
         Some(Subsurface::Audio) => audio::rows(&mixer()),
-        Some(Subsurface::Arrange { draft, chosen }) => arrange::rows(draft, *chosen),
         _ => Vec::new(),
     }
 }
@@ -385,13 +322,6 @@ fn header(monitor: &str, ring: Option<&At>) -> Row {
         }
         header.push(Box::new(pill));
     }
-
-    // the pencil at the end, over the room the capture or the battery leaves
-    if header.len() == 1 {
-        header.push(Box::new(Rectangle::new().width(Parent).height(HEADER)));
-    }
-
-    header.push(Box::new(pencil(ring == Some(&At::Edit))));
 
     Row::new(header)
         .width(WIDTH)
@@ -456,23 +386,6 @@ fn header_battery_pill() -> Option<Rectangle> {
             .align_child(Center, Center)
             .child(content_row),
     )
-}
-
-// arranges the tiles
-fn pencil(ring: bool) -> Rectangle {
-    Rectangle::new()
-        .width(BUTTON)
-        .height(BUTTON)
-        .radius(BUTTON / 2.0)
-        .fill(theme::island().surface_container)
-        .align_child(Center, Center)
-        .border_if(ring)
-        .cursor(Cursor::Pointer)
-        .semantics(|| Semantics::new(Role::Button, "edit"))
-        .on_click(super::on_left(|| {
-            click(Act::Press(At::Edit));
-        }))
-        .child(Icon::Sliders.on(13.0, theme::island().on_surface))
 }
 
 /*
@@ -588,13 +501,11 @@ fn quick_toggles(monitor: &str, dnd: Option<bool>, ring: Option<&At>) -> Row {
 }
 
 fn compact_toggle(item: Switch, short: &'static str, width: f32, ring: bool) -> Rectangle {
-    let (fill, ink) = if item.on {
-        (theme::island().primary, theme::island().on_primary)
+    let ink = theme::island().on_surface;
+    let fill = if item.on {
+        theme::lit(theme::island())
     } else {
-        (
-            theme::island().surface_container,
-            theme::island().on_surface,
-        )
+        theme::island().surface_container
     };
 
     let tile = Rectangle::new()
@@ -937,7 +848,7 @@ fn wifi(connectivity: &Connectivity) -> Switch {
     };
 
     radio(
-        icon(Tile::Wifi),
+        Icon::Wifi,
         "Wi-Fi",
         connectivity.wifi,
         joined,
@@ -965,7 +876,7 @@ fn bluetooth(adapter: &Adapter) -> Switch {
     let path = adapter.path.clone();
 
     radio(
-        icon(Tile::Bluetooth),
+        Icon::Bluetooth,
         "Bluetooth",
         adapter.radio,
         status,
@@ -1005,7 +916,7 @@ fn caffeine(on: Option<bool>) -> Switch {
     };
 
     Switch {
-        icon: icon(Tile::Caffeine),
+        icon: Icon::Cup,
         name: "Caffeine",
         status: String::from(status),
         on: on == Some(true),
@@ -1024,7 +935,7 @@ fn dnd(on: Option<bool>) -> Switch {
     };
 
     Switch {
-        icon: icon(Tile::Dnd),
+        icon: Icon::Moon,
         name: "Do Not Disturb",
         status,
         on: on == Some(true),
@@ -1056,7 +967,7 @@ fn night_light() -> Switch {
     };
 
     Switch {
-        icon: icon(Tile::NightLight),
+        icon: Icon::Sunset,
         name: "Night Light",
         status,
         on: on && shade.is_some(),
@@ -1072,7 +983,7 @@ fn focus() -> Switch {
     let on = quiet::Quiet::read().on;
 
     Switch {
-        icon: icon(Tile::Focus),
+        icon: Icon::Focus,
         name: "Focus",
         status: String::from(if on { "On" } else { "Off" }),
         on,
@@ -1159,7 +1070,7 @@ fn power_profile() -> Switch {
     });
 
     Switch {
-        icon: icon(Tile::PowerProfile),
+        icon: Icon::Bolt,
         name: "Power Profile",
         status: profiles
             .active
@@ -1192,7 +1103,7 @@ fn charge_limit() -> Option<Switch> {
     };
 
     Some(Switch {
-        icon: icon(Tile::ChargeLimit),
+        icon: Icon::BatteryLimit,
         name: "Limit Charge",
         status,
         on: limit.enabled,
@@ -1208,7 +1119,7 @@ fn charge_limit() -> Option<Switch> {
 fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<At>) -> Rectangle {
     let roles = theme::island();
     let (fill, ink) = if item.on {
-        (theme::faded(roles.on_primary, 0.12), roles.on_primary)
+        (roles.primary, roles.on_primary)
     } else {
         (roles.surface_container_high, roles.on_surface_variant)
     };
@@ -1235,11 +1146,11 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
     } else {
         0.0
     };
-    // on is solid, so its words take the ink that reads on it
-    let (name, quiet) = if item.on {
-        (roles.on_primary, theme::faded(roles.on_primary, 0.7))
+    let name = roles.on_surface;
+    let quiet = if item.on {
+        theme::faded(roles.on_surface, 0.72)
     } else {
-        (roles.on_surface, roles.on_surface_variant)
+        roles.on_surface_variant
     };
 
     let words = Column::new(children![
@@ -1285,7 +1196,7 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
         .radius(CARD_RADIUS)
         .continuous()
         .fill(if item.on {
-            roles.primary
+            theme::lit(roles)
         } else {
             roles.surface_container
         })
@@ -1507,17 +1418,13 @@ fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bo
         .child(
             Text::new(profile.label())
                 .size(11.5)
-                .color(if active {
-                    roles.on_primary
-                } else {
-                    roles.on_surface
-                })
+                .color(roles.on_surface)
                 .weight(theme::text::SEMIBOLD),
         );
 
     // filled like a switch that is on
     if active {
-        segment.fill(roles.primary)
+        segment.fill(theme::lit(roles))
     } else if available {
         segment
             .fill(roles.surface_container)
@@ -1799,24 +1706,8 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         .gap(GAP)
 }
 
-// a notification's card is the panel turned over: its text color as the paper, its body as the ink
-fn paper() -> ThemeRoles {
-    let roles = theme::island();
-    let ink = roles.surface;
-
-    ThemeRoles {
-        surface: roles.on_surface,
-        on_surface: ink,
-        on_surface_variant: theme::faded(ink, 0.68),
-        surface_container: theme::faded(ink, 0.06),
-        surface_container_high: theme::faded(ink, 0.10),
-        ..roles
-    }
-}
-
 fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     let id = n.id;
-    let paper = paper();
     let critical = n.urgency == Urgency::Critical;
     let toast = notifications::toast(n);
     let app = if toast.app.is_empty() {
@@ -1858,8 +1749,8 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     meta_left.push(Box::new(
         Text::new(app)
             .size(11.5)
-            .color(paper.on_surface_variant)
-            .weight(theme::text::MEDIUM)
+            .color(theme::island().primary)
+            .weight(theme::text::SEMIBOLD)
             .elide(),
     ));
 
@@ -1869,7 +1760,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
             Text::new(time)
                 .tabular()
                 .size(11.0)
-                .color(theme::faded(paper.on_surface_variant, 0.85))
+                .color(theme::faded(theme::island().on_surface_variant, 0.85))
                 .weight(theme::text::MEDIUM)
         ])
         .width(text_w)
@@ -1878,7 +1769,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         .align(Center),
         Text::new(summary)
             .size(theme::text::LABEL)
-            .color(paper.on_surface)
+            .color(theme::island().on_surface)
             .weight(theme::text::SEMIBOLD)
             .elide()
     ];
@@ -1888,7 +1779,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         lines.push(Box::new(
             Text::new(body_preview)
                 .size(11.5)
-                .color(paper.on_surface_variant)
+                .color(theme::island().on_surface_variant)
                 .weight(theme::text::MEDIUM)
                 .wrap()
                 .max_lines(2)
@@ -1897,7 +1788,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     }
 
     let tile_frame = Stack::new(children![
-        view::toast_tile(&toast, tile_side, 10.0, &paper),
+        view::toast_tile(&toast, tile_side, 10.0, &theme::island()),
         Rectangle::new()
             .width(tile_side)
             .height(tile_side)
@@ -1912,21 +1803,28 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         .width(dismiss_side)
         .height(dismiss_side)
         .radius(dismiss_side / 2.0)
-        .fill(paper.surface_container_high)
+        .fill(theme::island().surface_container_high)
         .align_child(Center, Center)
         .cursor(Cursor::Pointer)
         .semantics(|| Semantics::new(Role::Button, "dismiss notification"))
         .on_click(super::on_left(move || {
             Notifications::dismiss(id);
         }))
-        .child(Icon::Dismiss.on(13.0, paper.on_surface_variant));
+        .child(Icon::Dismiss.on(13.0, theme::island().on_surface_variant));
 
     Rectangle::new()
         .width(WIDTH)
         .height(NOTIF_ROW_H)
         .radius(CARD_RADIUS)
         .continuous()
-        .fill(paper.surface)
+        .fill(if critical {
+            theme::over(
+                theme::faded(theme::signals().critical, 0.14),
+                theme::island().surface_container,
+            )
+        } else {
+            theme::island().surface_container
+        })
         .padding(Padding {
             top: 9.0,
             right: 12.0,
@@ -2203,14 +2101,6 @@ fn press(focus: Focus, at: At, visit: u64, monitor: Option<&str>) -> Focus {
             }
             return focus;
         }
-        At::Edit => return focus.arrange(config::get().tiles.clone()),
-        At::Pick(_)
-        | At::Earlier
-        | At::Later
-        | At::Resize(_)
-        | At::Remove
-        | At::Add(_)
-        | At::Done => return arrange::press(focus, at),
         At::Wifi => {
             if Connectivity::read().wifi == Radio::Missing {
                 return focus;

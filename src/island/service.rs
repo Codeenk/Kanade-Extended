@@ -5335,7 +5335,7 @@ mod tests {
             id: 42,
             version: 1,
             toast: Default::default(),
-            urgency: Urgency::Critical,
+            urgency: Urgency::Normal,
             default: false,
             actions: Vec::new(),
             reply: None,
@@ -5386,5 +5386,23 @@ mod tests {
             IslandService::read().presentation(MONITOR),
             Presentation::Compact
         );
+
+        // a critical one stays until dismissed, so the OSD shows in the notch beside it
+        let critical = Banner {
+            id: 43,
+            version: 1,
+            toast: Default::default(),
+            urgency: Urgency::Critical,
+            default: false,
+            actions: Vec::new(),
+            reply: None,
+            history: true,
+            bypass_dnd: true,
+            timeout: None,
+        };
+        Banners::write().arrive(critical, false, Instant::now());
+        service::derive();
+        assert!(!crate::banners::active(MONITOR));
+        assert!(!IslandService::read().floats(MONITOR, &frame));
     }
 }

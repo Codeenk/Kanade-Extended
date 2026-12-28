@@ -51,7 +51,7 @@ tone = "dark"
 # what the Island, Dock and Banners are made of, tinted toward the wallpaper's hue in each: "tinted-solid", dark with light text, "paper", light with dark ink, or "blur", the tinted solid translucent over what the compositor blurs behind it, paper while `appearance.tone` is "light". Blur needs niri 26.04 with ext_background_effect, or Umbriel with the blur-kanade layer rule; without either it draws the opaque tinted solid
 finish = "tinted-solid"
 # the color of what is on, filled or chosen on the Island, Dock and Banners: "mono", black and white; "system", the desktop's colors as Matugen derives them from the wallpaper; or a color of your own as "#rrggbb", lifted if it could not be seen on the body
-accent = "mono"
+accent = "system"
 # sets the desktop color preference and paired GTK theme; writes the wallpaper colors for GTK, qt5ct/qt6ct, KDE apps, niri, kitty and Pywalfox. Kvantum gives way to Darkly or Fusion; GTK and Qt apps need restart. Other apps are unchanged
 sync = false
 # follow the desktop's reduced motion and higher contrast preferences (the settings portal): the first turns reduced_motion on, the second makes the Island, Dock and Banners a solid finish, with nothing written to your files; reduced_motion = true or KANADE_REDUCED_MOTION=1 win over a desktop that does not ask, KANADE_REDUCED_MOTION=0 over one that does; the desktop is followed live while the shell runs, and turning this on or off applies at the next reload, which Settings makes, without a restart
@@ -496,7 +496,7 @@ The keys, grouped by what they affect. The block above gives each key's default.
 
 ### Controls, focus and night light
 
-- `controls.tiles`: the Controls switches, in order, each `"name"` or `"name:size"`: `wifi`, `bluetooth`, `caffeine`, `dnd`, `night-light`, `focus`, `charge-limit` or `power-profile` (pressed, it takes the next profile the machine has, the Controls profile bar still choosing one; it needs `power`), in `half` (the default), `full` or `icon` (a round button; not for `wifi` and `bluetooth`).
+- `controls.tiles`: still read, but the Control Center's layout is fixed, so it changes nothing. It listed the Controls switches, in order, each `"name"` or `"name:size"`: `wifi`, `bluetooth`, `caffeine`, `dnd`, `night-light`, `focus`, `charge-limit` or `power-profile` (pressed, it takes the next profile the machine has, the Controls profile bar still choosing one; it needs `power`), in `half` (the default), `full` or `icon` (a round button; not for `wifi` and `bluetooth`).
   - Each tile once, at least one, and no more than fit three rows (two halves share a row with one round button, or a `full` tile with up to three; a half beside more would be too narrow to read); a list that needs more is refused whole. A tile this machine cannot use is left out.
   - The pencil in the Controls header arranges them and writes this key; Settings lists them too (ADR 0067).
 - `focus.dnd`, `focus.caffeine` and `focus.night_light`: what `kanade focus on` and the Controls Focus button turn on, each only while its Module (`notifications`, `caffeine`, `night-light`) is on.

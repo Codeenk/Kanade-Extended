@@ -222,7 +222,7 @@ pub const EXTERNAL_KEYS: &[&str] = &[
 ];
 
 // old config keys that remain readable but no longer affect the shell
-pub const LEGACY_KEYS: &[&str] = &["theme.palette"];
+pub const LEGACY_KEYS: &[&str] = &["theme.palette", "controls.tiles"];
 
 pub const PAGES: &[Page] = &[
     Page {
@@ -556,10 +556,6 @@ pub const PAGES: &[Page] = &[
                     Row::Key("night-light.sunset"),
                     Row::Key("night-light.sunrise"),
                 ],
-            },
-            Section {
-                title: "Controls",
-                rows: &[Row::Key("controls.tiles")],
             },
             Section {
                 title: "Focus",

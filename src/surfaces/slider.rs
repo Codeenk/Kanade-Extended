@@ -230,13 +230,6 @@ pub fn column(width: f32, height: f32, fraction: f32, percent: Option<u8>) -> Re
     let roles = theme::island();
     let filled = height * fraction;
 
-    // the number sits on the fill once the fill reaches behind it
-    let ink = if filled >= 28.0 {
-        roles.on_primary
-    } else {
-        roles.on_surface
-    };
-
     let mut layers = children![Rectangle::new().width(width).height(height)];
 
     if filled > 0.0 {
@@ -245,7 +238,7 @@ pub fn column(width: f32, height: f32, fraction: f32, percent: Option<u8>) -> Re
                 .width(width)
                 .height(filled)
                 .radius(TALL_RADIUS.min(filled / 2.0))
-                .fill(roles.primary)
+                .fill(theme::lit(roles))
                 .translate(0.0, height - filled),
         ));
     }
@@ -261,7 +254,7 @@ pub fn column(width: f32, height: f32, fraction: f32, percent: Option<u8>) -> Re
                     Text::new(percent.to_string())
                         .tabular()
                         .size(theme::text::LABEL)
-                        .color(ink)
+                        .color(roles.on_surface)
                         .weight(theme::text::SEMIBOLD),
                 ),
         ));

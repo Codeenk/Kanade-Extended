@@ -287,8 +287,13 @@ pub fn showing(monitor: &str) -> bool {
     modules::on("banners") && !Banners::read().shown_on(monitor).is_empty()
 }
 
+// a passing Banner, which the OSD waits out; a critical one stays until dismissed, so it does not
 pub fn active(monitor: &str) -> bool {
     showing(monitor)
+        && !Banners::read()
+            .shown_on(monitor)
+            .iter()
+            .any(|banner| banner.critical())
 }
 
 // a watcher of the selected compositor: the Banners follow the focus to its output; the same again changes nothing
