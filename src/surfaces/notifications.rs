@@ -6,18 +6,25 @@
 //! without a pointer. It says when another daemon has the notifications, and when there are none.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::fs::File;
 use std::hash::{Hash, Hasher};
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Instant, SystemTime};
 
 use crate::sources::notifications::{Notification, Notifications, Urgency};
+use crate::surfaces::controls::relative_time;
 use crate::surfaces::glide;
 use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
     Center, Column, Cursor, Key, Padding, Rectangle, Row, Scroll, Size, SpaceBetween, Stack, Start,
-    Text, Widget, children,
+    Text, TextInput, Widget, children,
 };
+use kanade_runtime::{Image, MutexExt};
 
 use crate::icon::Icon;
 use crate::island::activity::Toast;
@@ -87,6 +94,9 @@ pub struct Focus {
 
     // how far the cards scrolled, in pixels
     offset: f32,
+
+    // the notification whose reply is being typed
+    replying: Option<u32>,
 }
 
 impl Service for Focus {
@@ -137,6 +147,13 @@ enum Part {
     Dismiss,
 }
 
+// the field a reply is typed in, one at a time
+const REPLY: &str = "list-reply";
+
+// a picture wide enough to be worth showing large, and how tall it shows
+const PICTURE: u32 = 240;
+const PREVIEW: f32 = 96.0;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Footer {
     Dnd,
@@ -168,6 +185,9 @@ struct Shape {
     item: Item,
     look: Look,
     actions: usize,
+
+    // what the card adds under its text for a picture and for replying
+    extra: f32,
 }
 
 impl Shape {
@@ -180,8 +200,8 @@ impl Shape {
         match (self.look, self.actions) {
             (Look::Stack, _) => CARD + STACK,
             (Look::Head, _) => HEAD,
-            (Look::Card, 0) => CARD,
-            (Look::Card, _) => CARD + ACTIONS,
+            (Look::Card, 0) => CARD + self.extra,
+            (Look::Card, _) => CARD + ACTIONS + self.extra,
         }
     }
 }
@@ -338,9 +358,40 @@ fn asks(cards: &[Shape]) -> f32 {
     2.0 * INSET + HEADER + list + FOOTER + 2.0 * GAP
 }
 
-// the list as tall as its cards, scrolling once they reach past the room
-fn listed(cards: &[Shape]) -> f32 {
-    content(cards).min(room())
+// the list as tall as its cards, scrolling once they reach past `room`
+fn listed(cards: &[Shape], room: f32) -> f32 {
+    content(cards).min(room)
+}
+
+// how tall the list shows in `room`, as another Surface embeds it; none without notifications
+pub fn listed_height(room: f32) -> Option<f32> {
+    let visit = IslandService::read().visit();
+    let focus = Focus::read().of(visit, false);
+    let shapes = shapes(&cards(focus.replying), &focus.open);
+
+    (!shapes.is_empty()).then(|| listed(&shapes, room))
+}
+
+// the same stacks and cards inside another Surface, `room` tall at most
+// the view's own visit, so drawing never reads IslandService again, which would deadlock it
+pub fn embedded(monitor: &str, visit: u64, room: f32, wide: f32) -> Box<dyn Widget> {
+    let focus = Focus::read().of(visit, false);
+    let cards = rows(&focus);
+    let shapes: Vec<Shape> = cards.iter().map(Entry::shape).collect();
+    let offset = glide::shown(
+        "notifications",
+        focus.offset.clamp(0.0, (content(&shapes) - room).max(0.0)),
+    );
+
+    Box::new(list(
+        monitor,
+        visit,
+        &cards,
+        &shapes,
+        None,
+        offset,
+        (room, wide),
+    ))
 }
 
 /*
@@ -360,7 +411,8 @@ pub fn fit() {
      */
     let (fresh, now) = match *Daemon::read() {
         Daemon::Running => {
-            let cards = cards();
+            let replying = Focus::read().of(visit, false).replying;
+            let cards = cards(replying);
             let now = shapes(&cards, &open);
 
             let fresh = match open.is_empty() {
@@ -426,6 +478,7 @@ enum Press {
     // a stack: open it or close it, or dismiss all it holds
     Toggle(u64),
     DismissAll(Vec<u32>),
+    Reply(u32),
     Dnd,
     Clear,
 }
@@ -446,6 +499,13 @@ struct Card {
     actions: Vec<(String, String)>,
 
     received: SystemTime,
+
+    // the reply field's placeholder where the sender takes a reply, and whether it shows
+    reply: Option<String>,
+    replying: bool,
+
+    // a large picture sent with it
+    picture: Option<String>,
 }
 
 impl Card {
@@ -464,7 +524,30 @@ impl Card {
                 .map(|action| (action.key().to_owned(), action.label().to_owned()))
                 .collect(),
             received: notification.received(),
+            reply: notification.reply().map(str::to_owned),
+            replying: false,
+            picture: picture(notification),
         }
+    }
+
+    // what shows under the text besides the actions
+    fn extra(&self) -> f32 {
+        let mut extra = 0.0;
+
+        // a reply pill needs the actions' row where there is none
+        if self.reply.is_some() && self.actions.is_empty() {
+            extra += ACTIONS;
+        }
+
+        if self.replying {
+            extra += ACTIONS + 8.0;
+        }
+
+        if self.picture.is_some() {
+            extra += PREVIEW + 8.0;
+        }
+
+        extra
     }
 
     fn shape(&self) -> Shape {
@@ -472,6 +555,7 @@ impl Card {
             item: Item::Card(self.id),
             look: Look::Card,
             actions: self.actions.len(),
+            extra: self.extra(),
         }
     }
 
@@ -492,6 +576,30 @@ impl Card {
             Part::Dismiss => Press::Dismiss(self.id),
         }
     }
+}
+
+// the picture a notification came with, when it is large: a screenshot, not an avatar
+fn picture(notification: &Notification) -> Option<String> {
+    static SEEN: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
+
+    [notification.image(), notification.icon()]
+        .into_iter()
+        .filter_map(notifications::local)
+        .find(|path| {
+            *SEEN
+                .locked()
+                .entry(path.clone())
+                .or_insert_with(|| png_width(path).is_some_and(|width| width >= PICTURE))
+        })
+}
+
+// read from the header alone
+fn png_width(path: &str) -> Option<u32> {
+    let mut header = [0; 24];
+    File::open(path).ok()?.read_exact(&mut header).ok()?;
+
+    (header.starts_with(b"\x89PNG"))
+        .then(|| u32::from_be_bytes([header[16], header[17], header[18], header[19]]))
 }
 
 // an app's notifications, newest first: `front` is the newest
@@ -541,6 +649,7 @@ impl Group {
             item: Item::Group(self.key),
             look,
             actions: 0,
+            extra: 0.0,
         }
     }
 }
@@ -558,8 +667,8 @@ fn group(app: &str) -> u64 {
  * history never shows here, only as its Banner. An app's notifications are a stack, placed by its
  * newest, or a head and each of them while its key is in `open`; one alone is a card
  */
-fn rows(open: &[u64]) -> Vec<Entry> {
-    rows_of(&cards(), open)
+fn rows(focus: &Focus) -> Vec<Entry> {
+    rows_of(&cards(focus.replying), &focus.open)
 }
 
 // the rows `cards` make, the stacks in `open` showing their own cards under their head
@@ -606,7 +715,7 @@ fn rows_of(cards: &[Card], open: &[u64]) -> Vec<Entry> {
 }
 
 // newest first
-fn cards() -> Vec<Card> {
+fn cards(replying: Option<u32>) -> Vec<Card> {
     let notifications = Notifications::read();
 
     let mut cards: Vec<Card> = notifications
@@ -614,6 +723,10 @@ fn cards() -> Vec<Card> {
         .iter()
         .filter(|notification| notification.effects().history)
         .map(Card::of)
+        .map(|card| Card {
+            replying: card.reply.is_some() && replying == Some(card.id),
+            ..card
+        })
         .collect();
     cards.sort_by_key(|card| Reverse(card.received));
 
@@ -626,7 +739,7 @@ fn cards() -> Vec<Card> {
  */
 pub fn surface(monitor: &str, open: bool, visit: u64, held: bool, dnd: bool) -> Rectangle {
     let focus = Focus::read().of(visit, held);
-    let cards = rows(&focus.open);
+    let cards = rows(&focus);
     let shapes: Vec<Shape> = cards.iter().map(Entry::shape).collect();
     let daemon = Daemon::read().clone();
 
@@ -652,7 +765,15 @@ pub fn surface(monitor: &str, open: bool, visit: u64, held: bool, dnd: bool) -> 
                 "New ones show here"
             },
         )),
-        Daemon::Running => Box::new(list(monitor, &cards, &shapes, ring, offset)),
+        Daemon::Running => Box::new(list(
+            monitor,
+            visit,
+            &cards,
+            &shapes,
+            ring,
+            offset,
+            (room(), width()),
+        )),
     };
 
     let footer_ring = ring
@@ -749,10 +870,12 @@ fn state(icon: Rectangle, title: &str, detail: &str) -> Rectangle {
  */
 fn list(
     monitor: &str,
+    visit: u64,
     cards: &[Entry],
     shapes: &[Shape],
     ring: Option<Place>,
     offset: f32,
+    (room, wide): (f32, f32),
 ) -> Stack {
     let column = Column::new(
         cards
@@ -763,33 +886,58 @@ fn list(
                     .filter(|place| place.row == row)
                     .map(|place| place.column);
 
-                match card {
-                    Entry::Card(card) => {
-                        Box::new(self::card(monitor, card, ring)) as Box<dyn Widget>
-                    }
-                    Entry::Stack(group) => Box::new(stack(monitor, group, ring)),
-                    Entry::Head(group) => Box::new(head(monitor, group, ring)),
-                }
+                let shape = card.shape();
+                let at = top(shapes, row);
+                let (inner, id, dismissed): (Box<dyn Widget>, u64, Press) = match card {
+                    Entry::Card(card) => (
+                        Box::new(self::card(monitor, card, ring, wide)),
+                        u64::from(card.id),
+                        Press::Dismiss(card.id),
+                    ),
+                    Entry::Stack(group) => (
+                        Box::new(stack(monitor, group, ring, wide)),
+                        group.key,
+                        Press::DismissAll(group.ids.clone()),
+                    ),
+                    Entry::Head(group) => (
+                        Box::new(head(monitor, group, ring, wide)),
+                        group.key,
+                        Press::DismissAll(group.ids.clone()),
+                    ),
+                };
+
+                Box::new(swipeable(
+                    monitor,
+                    inner,
+                    (id, dismissed),
+                    shape.height(),
+                    glide::placed(visit, id, at),
+                    super::edge_fade(at, shape.height(), offset, room),
+                    wide,
+                )) as Box<dyn Widget>
             })
             .collect(),
     )
-    .width(width())
+    .width(wide)
     .gap(CARD_GAP);
 
     let scrolled = monitor.to_owned();
     let ended = monitor.to_owned();
+    let height = listed(shapes, room);
+
+    ROOM.store(room as u32, Ordering::Relaxed);
 
     let viewport = Rectangle::new()
-        .width(width())
-        .height(listed(shapes))
+        .width(wide)
+        .height(height)
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "cards"))
-        .on_scroll(move |scroll| wheel(&scrolled, Some(scroll)))
-        .on_scroll_end(move || wheel(&ended, None))
+        .on_scroll(move |scroll| wheel(&scrolled, room, Some(scroll)))
+        .on_scroll_end(move || wheel(&ended, room, None))
         .child(
             Rectangle::new()
-                .width(width())
+                .width(wide)
                 .height(content(shapes))
                 .align_child(Start, Start)
                 .translate(0.0, -offset)
@@ -798,11 +946,11 @@ fn list(
 
     let mut layers = children![viewport];
 
-    let most = most(shapes);
+    let most = (content(shapes) - room).max(0.0);
 
     if most > 0.0 {
-        let length = (room() * room() / content(shapes)).max(TARGET);
-        let at = (room() - length) * offset / most;
+        let length = (room * room / content(shapes)).max(TARGET);
+        let at = (room - length) * (offset / most).clamp(0.0, 1.0);
 
         layers.push(Box::new(
             Rectangle::new()
@@ -810,19 +958,101 @@ fn list(
                 .height(length)
                 .radius(radius::HAIRLINE)
                 .fill(theme::island().surface_container_high)
-                .translate(width() + 7.0, at),
+                .translate(wide + 7.0, at),
         ));
     }
 
-    Stack::new(layers).width(width()).height(listed(shapes))
+    Stack::new(layers).width(wide).height(height)
+}
+
+// how far a drag moves before it is a swipe rather than a press
+const SLOP: f32 = 8.0;
+
+// the row being dragged, where the drag began and how far it went
+struct Swipe {
+    id: u64,
+    from: f32,
+    by: f32,
+}
+
+static SWIPE: Mutex<Option<Swipe>> = Mutex::new(None);
+
+// the room the list last drew in, which opening a reply scrolls within
+static ROOM: AtomicU32 = AtomicU32::new(0);
+
+// set as a swipe ends, so the release does not also press what is under the pointer
+static SWIPED: AtomicBool = AtomicBool::new(false);
+
+// a row where it shows: dragged a third of the way aside and let go, it is dismissed
+fn swipeable(
+    monitor: &str,
+    row: Box<dyn Widget>,
+    (id, dismissed): (u64, Press),
+    height: f32,
+    (dx, dy, strength): (f32, f32, f32),
+    fade: f32,
+    wide: f32,
+) -> Rectangle {
+    let by = SWIPE
+        .locked()
+        .as_ref()
+        .filter(|swipe| swipe.id == id && swipe.by.abs() > SLOP)
+        .map_or(0.0, |swipe| swipe.by);
+    let gone = 1.0 - (by.abs() / wide).min(0.7);
+    let monitor = monitor.to_owned();
+
+    Rectangle::new()
+        .width(wide)
+        .height(height)
+        .align_child(Start, Start)
+        .on_drag(move |point| {
+            let mut swipe = SWIPE.locked();
+
+            match swipe.as_mut() {
+                Some(swipe) if swipe.id == id => swipe.by = point.x - swipe.from,
+                _ => {
+                    SWIPED.store(false, Ordering::Relaxed);
+                    *swipe = Some(Swipe {
+                        id,
+                        from: point.x,
+                        by: 0.0,
+                    });
+                }
+            }
+        })
+        .on_drag_end(move |released| {
+            let by = SWIPE.locked().take().map_or(0.0, |swipe| swipe.by);
+
+            if by.abs() <= SLOP {
+                return;
+            }
+
+            SWIPED.store(true, Ordering::Relaxed);
+
+            if released && by.abs() > wide / 3.0 {
+                run(&monitor, dismissed.clone());
+            } else {
+                glide::let_go(id, by);
+            }
+        })
+        .child(
+            Rectangle::new()
+                .width(wide)
+                .height(height)
+                .align_child(Start, Start)
+                .translate(dx + by, dy)
+                .opacity(fade * strength * gone)
+                .child(row),
+        )
 }
 
 // the lines of text of a card: who sent it, the summary and the body. A stack counts its notifications
 fn lines(card: &Card, critical: bool, count: Option<usize>) -> Vec<Box<dyn Widget>> {
-    let sender = Text::new(&card.toast.app)
+    let when = relative_time(card.received, SystemTime::now());
+    let sender = Text::new(format!("{} \u{b7} {when}", card.toast.app))
         .size(theme::text::LABEL_SMALL)
-        .color(theme::island().on_surface_variant)
-        .weight(theme::text::MEDIUM)
+        .color(theme::island().primary)
+        .weight(theme::text::SEMIBOLD)
         .elide();
 
     let mut tags: Vec<Box<dyn Widget>> = Vec::new();
@@ -895,8 +1125,8 @@ fn badge(count: usize) -> Rectangle {
  * the sender's picture, who sent it, the summary and the body, a dismiss in the corner, and the
  * actions under the text. Pressing it opens it. `ring` is the column the ring is on
  */
-fn card(monitor: &str, card: &Card, ring: Option<usize>) -> Rectangle {
-    let words = width() - 2.0 * CARD_INSET - TILE - 2.0 * TILE_GAP - TARGET - QUIET - 4.0;
+fn card(monitor: &str, card: &Card, ring: Option<usize>, wide: f32) -> Rectangle {
+    let words = wide - 2.0 * CARD_INSET - TILE - 2.0 * TILE_GAP - TARGET - QUIET - 4.0;
 
     let top = Row::new(children![
         view::toast_tile(&card.toast, TILE, radius::TILE, &theme::island()),
@@ -919,16 +1149,39 @@ fn card(monitor: &str, card: &Card, ring: Option<usize>) -> Rectangle {
     .align(Start);
 
     let mut parts = children![top];
+    let under = words + TARGET;
 
-    if !card.actions.is_empty() {
-        parts.push(Box::new(actions(monitor, card, ring, words + TARGET)));
+    if let Some(picture) = &card.picture {
+        parts.push(Box::new(
+            Row::new(children![
+                Rectangle::new().width(TILE).height(PREVIEW),
+                Rectangle::new()
+                    .width(under)
+                    .height(PREVIEW)
+                    .radius(radius::TILE)
+                    .clip()
+                    .fill(
+                        Image::cover(picture.clone())
+                            .thumbnail(under as u32 * 2, PREVIEW as u32 * 2),
+                    ),
+            ])
+            .gap(TILE_GAP),
+        ));
+    }
+
+    if !card.actions.is_empty() || card.reply.is_some() {
+        parts.push(Box::new(actions(monitor, card, ring, under)));
+    }
+
+    if card.replying {
+        parts.push(Box::new(field(card, under)));
     }
 
     let press = card.press(Part::Body);
     let monitor = monitor.to_owned();
 
     Rectangle::new()
-        .width(width())
+        .width(wide)
         .height(card.shape().height())
         .radius(radius::CARD)
         .fill(theme::island().surface_container)
@@ -949,9 +1202,9 @@ fn card(monitor: &str, card: &Card, ring: Option<usize>) -> Rectangle {
  * opens the stack; its cross dismisses every notification of the app. `ring` is the column the ring
  * is on
  */
-fn stack(monitor: &str, group: &Group, ring: Option<usize>) -> Stack {
+fn stack(monitor: &str, group: &Group, ring: Option<usize>, wide: f32) -> Stack {
     let card = &group.front;
-    let words = width() - 2.0 * CARD_INSET - TILE - 2.0 * TILE_GAP - TARGET - QUIET - 4.0;
+    let words = wide - 2.0 * CARD_INSET - TILE - 2.0 * TILE_GAP - TARGET - QUIET - 4.0;
 
     let top = Row::new(children![
         view::toast_tile(&card.toast, TILE, radius::TILE, &theme::island()),
@@ -980,7 +1233,7 @@ fn stack(monitor: &str, group: &Group, ring: Option<usize>) -> Stack {
     let clicked = monitor.to_owned();
 
     let front = Rectangle::new()
-        .width(width())
+        .width(wide)
         .height(CARD)
         .radius(radius::CARD)
         .fill(theme::island().surface_container)
@@ -1004,7 +1257,7 @@ fn stack(monitor: &str, group: &Group, ring: Option<usize>) -> Stack {
 
         layers.push(Box::new(
             Rectangle::new()
-                .width(width() - 2.0 * STACK * depth)
+                .width(wide - 2.0 * STACK * depth)
                 .height(CARD)
                 .radius(radius::CARD)
                 .fill(theme::island().surface_container_high)
@@ -1014,14 +1267,14 @@ fn stack(monitor: &str, group: &Group, ring: Option<usize>) -> Stack {
 
     layers.push(Box::new(front));
 
-    Stack::new(layers).width(width()).height(CARD + STACK)
+    Stack::new(layers).width(wide).height(CARD + STACK)
 }
 
 /*
  * the line over an open stack's notifications: the app and how many, pressed to close the stack,
  * and a cross that dismisses them all. `ring` is the column the ring is on
  */
-fn head(monitor: &str, group: &Group, ring: Option<usize>) -> Rectangle {
+fn head(monitor: &str, group: &Group, ring: Option<usize>, wide: f32) -> Rectangle {
     let less = Text::new("Show less")
         .size(theme::text::LABEL_SMALL)
         .color(theme::island().on_surface_variant)
@@ -1032,7 +1285,7 @@ fn head(monitor: &str, group: &Group, ring: Option<usize>) -> Rectangle {
         _ => 70.0,
     };
 
-    let words = width() - 2.0 * CARD_INSET - TARGET - QUIET - less_width - 3.0 * TILE_GAP - 4.0;
+    let words = wide - 2.0 * CARD_INSET - TARGET - QUIET - less_width - 3.0 * TILE_GAP - 4.0;
 
     let label = Text::new(format!("{} · {}", group.front.toast.app, group.ids.len()))
         .size(theme::text::LABEL_SMALL)
@@ -1041,7 +1294,7 @@ fn head(monitor: &str, group: &Group, ring: Option<usize>) -> Rectangle {
         .elide();
 
     let head = Rectangle::new()
-        .width(width())
+        .width(wide)
         .height(HEAD)
         .radius(HEAD / 2.0)
         .padding(Padding {
@@ -1091,10 +1344,10 @@ fn head(monitor: &str, group: &Group, ring: Option<usize>) -> Rectangle {
 
 // a pill per action, as wide as fits, under the text
 fn actions(monitor: &str, card: &Card, ring: Option<usize>, width: f32) -> Row {
-    let count = card.actions.len() as f32;
+    let count = (card.actions.len() + usize::from(card.reply.is_some())) as f32;
     let each = ((width - 6.0 * (count - 1.0)) / count).min(ACTION_WIDTH);
 
-    let pills = card
+    let mut pills: Vec<Box<dyn Widget>> = card
         .actions
         .iter()
         .enumerate()
@@ -1114,10 +1367,68 @@ fn actions(monitor: &str, card: &Card, ring: Option<usize>, width: f32) -> Row {
         })
         .collect();
 
+    if card.reply.is_some() {
+        pills.push(Box::new(
+            pill(
+                monitor,
+                label_in("Reply", each - 2.0 * PILL_PADDING),
+                (each, TARGET),
+                false,
+                Some(Press::Reply(card.id)),
+            )
+            .semantics(|| Semantics::new(Role::Button, "reply")),
+        ));
+    }
+
     // under the text, not the picture
     Row::new(children![
         Rectangle::new().width(TILE).height(TARGET),
         Row::new(pills).gap(6.0),
+    ])
+    .gap(TILE_GAP)
+}
+
+// where a reply is typed, sent to the sender with Enter
+fn field(card: &Card, width: f32) -> Row {
+    let placeholder = card
+        .reply
+        .as_deref()
+        .filter(|placeholder| !placeholder.is_empty())
+        .unwrap_or("Reply");
+    let id = card.id;
+
+    let input = TextInput::new(REPLY)
+        .width(width - 2.0 * PILL_PADDING - 2.0)
+        .size(theme::text::LABEL_SMALL)
+        .color(theme::island().on_surface)
+        .placeholder(placeholder)
+        .on_submit(move |text| {
+            Notifications::reply(id, &text);
+            TextInput::set_text(REPLY, "");
+            TextInput::blur_if_focused(REPLY);
+
+            let mut focus = Focus::read().clone();
+            focus.replying = None;
+            store(focus);
+        });
+
+    Row::new(children![
+        Rectangle::new().width(TILE).height(TARGET),
+        Rectangle::new()
+            .width(width)
+            .height(TARGET)
+            .radius(TARGET / 2.0)
+            .padding(Padding {
+                top: 0.0,
+                right: PILL_PADDING,
+                bottom: 0.0,
+                left: PILL_PADDING,
+            })
+            .fill(theme::island().surface_container_high)
+            .align_child(Start, Center)
+            .cursor(Cursor::Text)
+            .on_click(super::on_left(|| TextInput::focus(REPLY)))
+            .child(input),
     ])
     .gap(TILE_GAP)
 }
@@ -1309,7 +1620,7 @@ pub fn key(monitor: &str, key: Key) -> bool {
     };
 
     let focus = Focus::read().of(visit, held);
-    let cards = rows(&focus.open);
+    let cards = rows(&focus);
     let shapes: Vec<Shape> = cards.iter().map(Entry::shape).collect();
 
     let Some((focus, press)) = focus.step(key, &cards, &shapes) else {
@@ -1377,6 +1688,10 @@ fn press(cards: &[Entry], shapes: &[Shape], place: Place) -> Press {
 
 // a press from the pointer hides the ring, which is for the keyboard
 fn click(monitor: &str, press: Press) {
+    if SWIPED.swap(false, Ordering::Relaxed) {
+        return;
+    }
+
     let focus = focus(monitor);
 
     store(Focus {
@@ -1422,15 +1737,43 @@ fn run(monitor: &str, press: Press) {
             notifications::set_dnd(!dnd, Instant::now());
         }
         Press::Clear => Notifications::clear(),
+        Press::Reply(id) => {
+            let mut focus = focus(monitor);
+
+            focus.replying = (focus.replying != Some(id)).then_some(id);
+            TextInput::set_text(REPLY, "");
+
+            if focus.replying.is_some() {
+                TextInput::focus(REPLY);
+            } else {
+                TextInput::blur_if_focused(REPLY);
+            }
+
+            store(focus.clone());
+
+            // the card grew by its field: scroll so the whole of it shows
+            if focus.replying.is_some() {
+                let shapes = shapes(&cards(focus.replying), &focus.open);
+                let row = shapes.iter().position(|shape| shape.item == Item::Card(id));
+
+                if let Some(row) = row {
+                    let room = ROOM.load(Ordering::Relaxed) as f32;
+                    let top = top(&shapes, row);
+
+                    focus.offset = focus.offset.max(top + shapes[row].height() - room).min(top);
+                    store(focus);
+                }
+            }
+        }
     }
 }
 
 // down scrolls further down the list
-fn wheel(monitor: &str, scroll: Option<Scroll>) {
+fn wheel(monitor: &str, room: f32, scroll: Option<Scroll>) {
     let mut focus = focus(monitor);
 
-    let shapes: Vec<Shape> = rows(&focus.open).iter().map(Entry::shape).collect();
-    let most = most(&shapes);
+    let shapes: Vec<Shape> = rows(&focus).iter().map(Entry::shape).collect();
+    let most = (content(&shapes) - room).max(0.0);
 
     focus.offset = glide::moved("notifications", focus.offset, most, WHEEL, scroll);
 

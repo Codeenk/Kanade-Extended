@@ -23,6 +23,7 @@ use crate::sources::media::{self, Control};
 use crate::sources::playback::Playback;
 use crate::sources::pulse::Audio;
 use crate::surfaces::glide;
+use crate::surfaces::notifications as history;
 use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
@@ -52,7 +53,7 @@ use crate::sources::focus as quiet;
 use crate::sources::network::{Connectivity, set_wifi};
 use crate::sources::night_light::{self, Shade};
 use crate::sources::niri::Target;
-use crate::sources::notifications::{self, Daemon, Notification, Notifications, Urgency, timed};
+use crate::sources::notifications::{self, Daemon, Notification, Notifications, timed};
 use crate::sources::power::{self, Profile, Profiles};
 use crate::sources::privacy::{self, Privacy};
 use crate::sources::session;
@@ -60,8 +61,8 @@ use crate::sources::system::Radio;
 use crate::sources::wifi::{self as wireless, Failure, Join, Link, Networks, Security};
 use crate::surfaces::slider;
 use crate::theme::space::INSET;
-use crate::theme::{self, DISABLED, radius};
-use crate::view::{self, rise};
+use crate::theme::{self, DISABLED};
+use crate::view::rise;
 
 mod audio;
 mod bluetooth;
@@ -109,10 +110,7 @@ const CONFIRM_TIMEOUT: Duration = Duration::from_secs(4);
 // the embedded notification viewer
 const NOTIF_HEADER_H: f32 = 24.0;
 const NOTIF_EMPTY_H: f32 = 46.0;
-const NOTIF_ROW_H: f32 = 74.0;
-const NOTIF_ROW_GAP: f32 = 6.0;
 const NOTIF_LIST_MAX: f32 = 228.0;
-const NOTIF_WHEEL: f32 = 36.0;
 
 static ARMED_POWER: Mutex<Option<(Ending, Instant)>> = Mutex::new(None);
 
@@ -166,7 +164,7 @@ pub fn surface(
             rise(3, quick_toggles(monitor, dnd, ring.as_ref())),
             rise(4, profiles(ring.as_ref())),
             rise(5, power_controls(ring.as_ref(), now)),
-            rise(6, embedded_notifications(focus.notif_offset, ring.as_ref()))
+            rise(6, embedded_notifications(monitor, visit, ring.as_ref()))
         ])
         .width(WIDTH)
         .gap(GAP),
@@ -1522,7 +1520,7 @@ fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Recta
         )
 }
 
-fn relative_time(received: SystemTime, now: SystemTime) -> String {
+pub(crate) fn relative_time(received: SystemTime, now: SystemTime) -> String {
     let secs = now.duration_since(received).unwrap_or_default().as_secs();
     if secs < 60 {
         String::from("just now")
@@ -1544,16 +1542,11 @@ fn notif_items() -> Vec<Notification> {
     items
 }
 
-fn notif_list_height(count: usize) -> f32 {
-    if count == 0 {
-        NOTIF_EMPTY_H
-    } else {
-        let content_h = count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
-        content_h.min(NOTIF_LIST_MAX)
-    }
+fn notif_list_height() -> f32 {
+    history::listed_height(NOTIF_LIST_MAX).unwrap_or(NOTIF_EMPTY_H)
 }
 
-fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
+fn embedded_notifications(monitor: &str, visit: u64, ring: Option<&At>) -> Column {
     let items = notif_items();
     let count = items.len();
     let primary = theme::island().primary;
@@ -1649,214 +1642,12 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
                 ),
         )
     } else {
-        let now_sys = SystemTime::now();
-        let content_h = count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
-        let viewport_h = content_h.min(NOTIF_LIST_MAX);
-        let most = (content_h - viewport_h).max(0.0);
-        let clamped_offset = glide::shown("recent", notif_offset.clamp(0.0, most));
-
-        let rows: Vec<Box<dyn Widget>> = items
-            .iter()
-            .enumerate()
-            .map(|(index, n)| {
-                let top = index as f32 * (NOTIF_ROW_H + NOTIF_ROW_GAP);
-                let fade = super::edge_fade(top, NOTIF_ROW_H, clamped_offset, viewport_h);
-
-                Box::new(
-                    Rectangle::new()
-                        .width(WIDTH)
-                        .height(NOTIF_ROW_H)
-                        .opacity(fade)
-                        .child(notif_row(n, now_sys)),
-                ) as Box<dyn Widget>
-            })
-            .collect();
-
-        let viewport = Rectangle::new()
-            .width(WIDTH)
-            .height(viewport_h)
-            .clip()
-            .align_child(Start, Start)
-            .on_scroll(move |scroll| scroll_notifs(Some(scroll), most))
-            .on_scroll_end(move || scroll_notifs(None, most))
-            .child(
-                Rectangle::new()
-                    .width(WIDTH)
-                    .height(content_h)
-                    .align_child(Start, Start)
-                    .translate(0.0, -clamped_offset)
-                    .child(Column::new(rows).width(WIDTH).gap(NOTIF_ROW_GAP)),
-            );
-
-        let mut layers = children![viewport];
-        if most > 0.0 {
-            let bar_len = (viewport_h * viewport_h / content_h).max(24.0);
-            let bar_y = (viewport_h - bar_len) * (clamped_offset / most).clamp(0.0, 1.0);
-            layers.push(Box::new(
-                Rectangle::new()
-                    .width(3.0)
-                    .height(bar_len)
-                    .radius(radius::HAIRLINE)
-                    .fill(theme::faded(theme::island().on_surface_variant, 0.45))
-                    .translate(WIDTH - 4.0, bar_y),
-            ));
-        }
-
-        Box::new(Stack::new(layers).width(WIDTH).height(viewport_h))
+        history::embedded(monitor, visit, NOTIF_LIST_MAX, WIDTH)
     };
 
     Column::new(children![header, list_widget])
         .width(WIDTH)
         .gap(GAP)
-}
-
-fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
-    let id = n.id;
-    let critical = n.urgency == Urgency::Critical;
-    let toast = notifications::toast(n);
-    let app = if toast.app.is_empty() {
-        "Notification"
-    } else {
-        toast.app.as_str()
-    };
-    let time = relative_time(n.received, now_sys);
-    let summary = if toast.summary.is_empty() {
-        app
-    } else {
-        toast.summary.as_str()
-    };
-
-    let tile_side = 36.0;
-    let dismiss_side = 24.0;
-    let text_w = WIDTH - 24.0 - tile_side - 10.0 - dismiss_side - 8.0;
-
-    let mut meta_left: Vec<Box<dyn Widget>> = Vec::new();
-    if critical {
-        let urgent_txt = Text::new("Urgent")
-            .size(10.0)
-            .color(contrast_ink(theme::signals().critical))
-            .weight(theme::text::SEMIBOLD);
-        let urgent_w = match urgent_txt.width() {
-            kanade_runtime::Size::Fixed(w) => w + 12.0,
-            _ => 48.0,
-        };
-        meta_left.push(Box::new(
-            Rectangle::new()
-                .width(urgent_w)
-                .height(15.0)
-                .radius(7.5)
-                .fill(theme::signals().critical)
-                .align_child(Center, Center)
-                .child(urgent_txt),
-        ));
-    }
-    meta_left.push(Box::new(
-        Text::new(app)
-            .size(11.5)
-            .color(theme::island().primary)
-            .weight(theme::text::SEMIBOLD)
-            .elide(),
-    ));
-
-    let mut lines = children![
-        Row::new(children![
-            Row::new(meta_left).gap(6.0).align(Center),
-            Text::new(time)
-                .tabular()
-                .size(11.0)
-                .color(theme::faded(theme::island().on_surface_variant, 0.85))
-                .weight(theme::text::MEDIUM)
-        ])
-        .width(text_w)
-        .gap(8.0)
-        .justify(SpaceBetween)
-        .align(Center),
-        Text::new(summary)
-            .size(theme::text::LABEL)
-            .color(theme::island().on_surface)
-            .weight(theme::text::SEMIBOLD)
-            .elide()
-    ];
-
-    let body_preview: String = toast.body.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !body_preview.is_empty() {
-        lines.push(Box::new(
-            Text::new(body_preview)
-                .size(11.5)
-                .color(theme::island().on_surface_variant)
-                .weight(theme::text::MEDIUM)
-                .wrap()
-                .max_lines(2)
-                .elide(),
-        ));
-    }
-
-    let tile_frame = Stack::new(children![
-        view::toast_tile(&toast, tile_side, 10.0, &theme::island()),
-        Rectangle::new()
-            .width(tile_side)
-            .height(tile_side)
-            .radius(10.0)
-            .continuous()
-            .border(1.0, hairline())
-    ])
-    .width(tile_side)
-    .height(tile_side);
-
-    let dismiss_btn = Rectangle::new()
-        .width(dismiss_side)
-        .height(dismiss_side)
-        .radius(dismiss_side / 2.0)
-        .fill(theme::island().surface_container_high)
-        .align_child(Center, Center)
-        .cursor(Cursor::Pointer)
-        .semantics(|| Semantics::new(Role::Button, "dismiss notification"))
-        .on_click(super::on_left(move || {
-            Notifications::dismiss(id);
-        }))
-        .child(Icon::Dismiss.on(13.0, theme::island().on_surface_variant));
-
-    Rectangle::new()
-        .width(WIDTH)
-        .height(NOTIF_ROW_H)
-        .radius(CARD_RADIUS)
-        .continuous()
-        .fill(if critical {
-            theme::over(
-                theme::faded(theme::signals().critical, 0.14),
-                theme::island().surface_container,
-            )
-        } else {
-            theme::island().surface_container
-        })
-        .padding(Padding {
-            top: 9.0,
-            right: 12.0,
-            bottom: 9.0,
-            left: 12.0,
-        })
-        .align_child(Start, Center)
-        .cursor(Cursor::Pointer)
-        .on_click(super::on_left(move || {
-            Notifications::click(id);
-        }))
-        .child(
-            Row::new(children![
-                tile_frame,
-                Column::new(lines).width(text_w).gap(2.0),
-                dismiss_btn
-            ])
-            .width(WIDTH - 24.0)
-            .gap(9.0)
-            .align(Center),
-        )
-}
-
-fn scroll_notifs(scroll: Option<Scroll>, most: f32) {
-    let visit = IslandService::read().visit();
-    let mut focus = Focus::read().of(visit, false).hidden();
-    focus.notif_offset = glide::moved("recent", focus.notif_offset, most, NOTIF_WHEEL, scroll);
-    set(focus);
 }
 
 /*
@@ -2381,7 +2172,7 @@ pub fn fit() {
             + PROFILE_H
             + POWER_HEIGHT
             + NOTIF_HEADER_H
-            + notif_list_height(notif_items().len())
+            + notif_list_height()
             + 7.0 * GAP
     };
     super::ask(Surface::Controls, height, None);
@@ -2390,6 +2181,7 @@ pub fn fit() {
 pub fn start() {
     service::watch::<Notifications>(fit);
     service::watch::<Daemon>(fit);
+    service::watch::<history::Focus>(fit);
     service::watch::<Playback>(fit);
     fit();
 }

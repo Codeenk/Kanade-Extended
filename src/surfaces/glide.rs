@@ -206,6 +206,111 @@ pub fn moved(list: &'static str, offset: f32, most: f32, step: f32, scroll: Opti
     })
 }
 
+// a row's way to where it belongs: how far off it showed at `since`, and when it came
+struct Row {
+    y: f32,
+    lag: (f32, f32),
+    since: Instant,
+    born: Option<Instant>,
+}
+
+#[derive(Default)]
+struct Rows {
+    visit: u64,
+    began: Option<Instant>,
+    rows: HashMap<u64, Row>,
+}
+
+static ROWS: LazyLock<Mutex<Rows>> = LazyLock::new(Mutex::default);
+
+// the time constants, in seconds, of a row closing a gap and of a new one sliding in
+const CLOSE: f32 = 0.09;
+const ENTER: f32 = 0.08;
+
+// how far a new row slides in from
+const FROM: f32 = 60.0;
+
+// the rows there as a visit opens come with the body, not one by one
+const OPENING: f32 = 0.15;
+
+impl Row {
+    fn lag(&self, now: Instant) -> (f32, f32) {
+        let part = (-now.duration_since(self.since).as_secs_f32() / CLOSE).exp();
+
+        (self.lag.0 * part, self.lag.1 * part)
+    }
+}
+
+/*
+ * where row `id` of `visit` shows while it belongs `y` down its list, as an offset from there, and
+ * how strongly: a new one slides in from the side, the others close up or make room smoothly
+ */
+pub fn placed(visit: u64, id: u64, y: f32) -> (f32, f32, f32) {
+    if config::get().island.motion == Mode::Reduced {
+        return (0.0, 0.0, 1.0);
+    }
+
+    let now = Instant::now();
+    let mut rows = ROWS.locked();
+
+    if rows.visit != visit || rows.began.is_none() {
+        rows.visit = visit;
+        rows.began = Some(now);
+        rows.rows.clear();
+    }
+
+    let opening = rows
+        .began
+        .is_some_and(|began| now.duration_since(began).as_secs_f32() < OPENING);
+    let row = rows.rows.entry(id).or_insert(Row {
+        y,
+        lag: (0.0, 0.0),
+        since: now,
+        born: (!opening).then_some(now),
+    });
+
+    if row.y != y {
+        let (dx, dy) = row.lag(now);
+
+        row.lag = (dx, dy + row.y - y);
+        row.since = now;
+        row.y = y;
+    }
+
+    let (mut dx, dy) = row.lag(now);
+    let mut strength = 1.0;
+
+    if let Some(born) = row.born {
+        let left = (-now.duration_since(born).as_secs_f32() / ENTER).exp();
+
+        if left > 0.01 {
+            dx += FROM * left;
+            strength = 1.0 - left;
+            request_frame();
+        } else {
+            row.born = None;
+        }
+    }
+
+    if dx.abs() > 0.5 || dy.abs() > 0.5 {
+        request_frame();
+    }
+
+    (dx, dy, strength)
+}
+
+// row `id` was let go `dx` off to the side, and goes back from there
+pub fn let_go(id: u64, dx: f32) {
+    let now = Instant::now();
+
+    if let Some(row) = ROWS.locked().rows.get_mut(&id) {
+        let (_, dy) = row.lag(now);
+
+        row.lag = (dx, dy);
+        row.since = now;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;

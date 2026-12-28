@@ -281,7 +281,7 @@ fn plain(markup: &str) -> String {
 }
 
 // a file path or file url Kanade can draw; an icon theme name is none
-fn local(path: &str) -> Option<String> {
+pub(crate) fn local(path: &str) -> Option<String> {
     let path = path.strip_prefix("file://").unwrap_or(path);
 
     if !path.starts_with('/') {

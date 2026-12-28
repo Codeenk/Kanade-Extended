@@ -236,6 +236,41 @@ mod tests {
         targets
     }
 
+    // the clip is where the viewport is on screen, not where a moved child was laid out
+    #[test]
+    fn a_child_moved_into_a_clipped_viewport_takes_clicks_there() {
+        let pressed = Rc::new(Cell::new(0));
+        let count = pressed.clone();
+        let low = Rectangle::new()
+            .width(50.0)
+            .height(50.0)
+            .on_click(move |_| count.set(count.get() + 1));
+        // the second of two rows, scrolled up into a viewport one row tall
+        let column = crate::Column::new(crate::children![
+            Rectangle::new().width(50.0).height(50.0),
+            low
+        ]);
+        let viewport = Rectangle::new().width(50.0).height(50.0).clip().child(
+            Rectangle::new()
+                .width(50.0)
+                .height(100.0)
+                .translate(0.0, -50.0)
+                .child(column),
+        );
+        let mut targets = Vec::new();
+
+        viewport.collect_targets(Area::new(0.0, 0.0, 50.0, 50.0), &mut targets);
+
+        let mut pointer = Pointer::default();
+
+        pointer.set_targets(targets);
+        pointer.move_to(25.0, 25.0);
+        pointer.press();
+        pointer.release(Button::Left);
+
+        assert_eq!(pressed.get(), 1);
+    }
+
     // turning inert between a press and its release, or in a drag, reaches no handler, and shifts no other
     #[test]
     fn a_rectangle_turning_inert_mid_press_or_drag_reaches_nothing() {

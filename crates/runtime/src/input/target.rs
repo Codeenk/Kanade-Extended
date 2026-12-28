@@ -184,6 +184,26 @@ pub fn anchor(targets: &mut [Target], identity: u64) {
  */
 pub fn clip(targets: &mut [Target], area: Area) {
     for target in targets {
-        target.area = target.area.intersect(area);
+        // the clip is in the parent's space, so take it into the target's, moved as it is
+        let corners = [
+            (area.x, area.y),
+            (area.x + area.width, area.y),
+            (area.x, area.y + area.height),
+            (area.x + area.width, area.y + area.height),
+        ]
+        .map(|(x, y)| target.inverse.map(x, y));
+        let (mut left, mut top) = corners[0];
+        let (mut right, mut bottom) = corners[0];
+
+        for (x, y) in corners {
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x);
+            bottom = bottom.max(y);
+        }
+
+        target.area = target
+            .area
+            .intersect(Area::new(left, top, right - left, bottom - top));
     }
 }
