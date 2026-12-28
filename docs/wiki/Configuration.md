@@ -465,9 +465,8 @@ The keys, grouped by what they affect. The block above gives each key's default.
 
 ### Media
 
-- `media.visualizer`: `bars`, `wave` and `dots` connect to real audio frequencies through `cava` when available, falling back to synthetic motion when cava is absent or initializing.
-  - `audio` draws four bars that follow what the default sink plays, read through `cava` (install it; `kanade doctor` says when it is missing), which Kanade starts through `setpriv` only while a playing track's visualizer is on screen and stops about 1.5 s after. Cava reads the sink's monitor, never a microphone, so the privacy indicator does not light. Until cava answers, or without it, the synthetic bars draw.
-  - Kanade gives cava its own config, so `~/.config/cava/config` never applies; it needs cava built with PulseAudio support, which PipeWire serves through `pipewire-pulse`. See ADR 0056.
+- `media.visualizer`: `bars`, `wave` and `dots` connect to real audio frequencies from the default sink when available, falling back to synthetic motion when there is no sound server or initializing.
+  - `audio` draws four bars that follow what the default sink plays, read from the sink's monitor by Kanade itself, only while they are on screen.
 - `media.lyrics`: `off` (the default) shows none. `local` reads the `.lrc` file named like a local track and beside it (`song.flac` and `song.lrc`) and sends nothing.
   - `lrclib` does that, then asks [LRCLIB](https://lrclib.net) over https, **sending the playing track's title, artist, album and length** with a `Kanade/<version>` User-Agent and nothing else, only while a track plays and the Media Surface is open.
   - The current line shows under the artist on the Media Surface, in the artwork's accent. Answers are cached under hashed names in `$XDG_CACHE_HOME/kanade/lyrics` (at most 200; a miss is believed for 2 hours); `kanade status` shows how the last look-up ended. See ADR 0063.

@@ -1,6 +1,6 @@
 # 56. The audio visualizer through cava
 
-Status: accepted. Extends `media.visualizer`, which stays drawn, not heard, by default.
+Status: accepted; cava itself is replaced, see the update at the end. Extends `media.visualizer`, which stays drawn, not heard, by default.
 
 ## Context
 
@@ -20,3 +20,7 @@ The Media visualizer is synthetic: bars that swing at fixed paces while a track 
 - Cava must be built with PulseAudio support (Arch, Nix and Debian are), served by `pipewire-pulse` on PipeWire systems.
 - Heights are cava's, smoothed by its own defaults; a silent but "playing" track draws flat bars at 30 frames a second.
 - Cava reads whatever the default sink plays, not the one player's stream, so other apps' sound moves the bars too.
+
+## Update, 2026-12-28
+
+Cava is gone. `src/sources/spectrum.rs` records the default sink's monitor over libpulse (16 kHz mono) and reads four bands itself, on demand as before. The privacy reasoning is unchanged: the stream is still linked from an `Audio/Sink` node. One process less while music plays, and `kanade doctor` no longer looks for cava.

@@ -212,7 +212,7 @@ This page lists what Kanade does not do, what runs worse without an optional too
 
 ## Media
 
-- The `audio` visualizer follows the default sink as a whole, not one player, and needs `cava` built with PulseAudio support. It is untested against a live cava in this release; without cava the synthetic bars draw. See [ADR 0056](../adr/0056-audio-visualizer-through-cava.md).
+- The `audio` visualizer follows the default sink as a whole, not one player, and needs a PulseAudio server, which PipeWire provides.
 
 - Synced lyrics (`media.lyrics`) show on the Media Surface only, not on the Island's Peek. A streaming player gives no file, so only `lrclib` can serve it, and only when it reports an album and a length. The `lrclib` lookup is untested against the live service in this release.
 

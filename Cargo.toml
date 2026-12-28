@@ -93,3 +93,10 @@ debug = false
 # vello's fixed 166 MiB of buffers, sized to the target instead (vendor/vello_encoding/src/config.rs)
 [patch.crates-io]
 vello_encoding = { path = "vendor/vello_encoding" }
+
+# the installed shell: smaller and lighter to page in. Unwinding stays, as a panicked thread is
+# run again (src/supervise.rs)
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

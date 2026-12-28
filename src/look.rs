@@ -207,7 +207,7 @@ choice! {
         // dots pulsing
         Dots = "dots",
 
-        // bars that follow what the default sink plays, read through `cava`; the synthetic bars
+        // bars that follow what the default sink plays, read from its monitor; the synthetic bars
         // stand in while it is missing or has not answered yet (ADR 0056)
         Audio = "audio",
         Off = "off",

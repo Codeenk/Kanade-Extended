@@ -48,6 +48,21 @@ fn outline(p: vec2<f32>, half: vec2<f32>, radius: f32) -> f32 {
     return united(a, b, values[3].y);
 }
 
+// the outline of a lone pane with ears: the body, and beside its top a square less a quarter circle
+// on each side, which curves the body out into the edge
+fn eared(p: vec2<f32>, half: vec2<f32>, radius: f32, ear: f32) -> f32 {
+    let d = rounded(p, half, radius);
+
+    if ear <= 0.0 {
+        return d;
+    }
+
+    let q = vec2<f32>(abs(p.x) - half.x, p.y + half.y);
+    let square = max(max(-q.x - 1.0, q.x - ear), max(-q.y, q.y - ear));
+
+    return min(d, max(square, ear - length(q - vec2<f32>(ear))));
+}
+
 // how much of a pixel is inside a signed distance
 fn cover(d: f32) -> f32 {
     return clamp(0.5 - d, 0.0, 1.0);
@@ -63,10 +78,16 @@ fn deeper(fill: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    let radius = min(values[0].x, min(size.x, size.y) * 0.5);
-    let half = size * 0.5;
-    let p = uv * size - half;
-    let d = outline(p, half, radius);
+    let lone = values[0].w < 0.5;
+    let ear = select(0.0, values[0].z, lone);
+    let radius = min(values[0].x, min(size.x - 2.0 * ear, size.y) * 0.5);
+    let half = size * 0.5 - vec2<f32>(ear, 0.0);
+    let p = uv * size - size * 0.5;
+    var d = outline(p, half, radius);
+
+    if lone {
+        d = eared(p, half, radius, ear);
+    }
     let inside = cover(d);
 
     // the outward normal from the distance field and one fixed top-left light: no backdrop read,
@@ -107,6 +128,21 @@ fn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             edge.rgb,
             edge.a * inside * (1.0 - lower) * (0.25 + 0.75 * lit),
         );
+    }
+
+    if lone {
+        // a light along the bottom rim, in the track's color while one plays
+        let glow = values[1];
+        let near = smoothstep(-9.0, 0.0, d) * smoothstep(0.35, 1.0, uv.y);
+        color = mix(color, glow.rgb, glow.a * near);
+
+        // a slanted band of light crossing the pane once as it opens
+        let sweep = values[2].x;
+
+        if sweep > 0.0 && sweep < 1.0 {
+            let band = (uv.x + uv.y * 0.3 - mix(-0.4, 1.7, sweep)) / 0.18;
+            color += vec3<f32>(0.11 * sin(3.14159265 * sweep) * exp(-band * band));
+        }
     }
 
     return vec4<f32>(color, fill.a * inside);

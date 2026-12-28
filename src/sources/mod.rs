@@ -13,7 +13,7 @@ pub mod bus;
 pub mod caffeine;
 pub mod calendar;
 pub mod capture;
-pub mod cava;
+pub mod spectrum;
 pub mod charge_limit;
 pub mod clipboard;
 pub mod compositor;

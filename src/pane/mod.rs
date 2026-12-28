@@ -25,6 +25,15 @@ pub struct Pane {
     pub radius: f32,
     pub flat_top: bool,
 
+    // the top corners curve out into the edge the pane hangs from, this far on each side
+    pub ear: f32,
+
+    // a light along the bottom rim in this color, none for none
+    pub glow: Option<Color>,
+
+    // how far a light has swept across the pane, nothing at 0 and at 1
+    pub sweep: f32,
+
     /*
      * the pane as two rects united, as the Island with the Dock (ADR 0031), by their places in a
      * pane `width` and `height` big; the shader then cuts the fill to the outline, as no rounded
@@ -33,7 +42,12 @@ pub struct Pane {
     pub united: Option<Body>,
 }
 
+// how strong the light along the bottom rim is
+const GLOW: f32 = 0.6;
+
 // the shader's values, by row
+const GLOW_ROW: usize = 1;
+const SWEEP_ROW: usize = 2;
 const BODY_ROW: usize = 1;
 const FILL_ROW: usize = 4;
 const LIT_ROW: usize = 5;
@@ -49,7 +63,12 @@ pub fn layer(pane: Pane) -> Rectangle {
     let mut values = vec![[0.0; 4]; RIM_ROW + 1];
 
     let flat_top = if pane.flat_top { 1.0 } else { 0.0 };
-    values[0] = [pane.radius, flat_top, 0.0, 0.0];
+    values[0] = [pane.radius, flat_top, pane.ear, 0.0];
+    if let Some(glow) = pane.glow {
+        values[GLOW_ROW] = rgba(glow);
+        values[GLOW_ROW][3] = GLOW;
+    }
+    values[SWEEP_ROW] = [pane.sweep, 0.0, 0.0, 0.0];
 
     if let Some(body) = pane.united
         && let Some(join) = body.join
@@ -82,8 +101,9 @@ pub fn layer(pane: Pane) -> Rectangle {
     values[EDGE_ROW] = rgba(theme::pane_edge());
     values[RIM_ROW] = rgba(theme::pane_rim());
 
+    // the ears lie beside the body, so the pane is that much wider than it
     Rectangle::new()
-        .width(pane.width)
+        .width(pane.width + 2.0 * pane.ear)
         .height(pane.height)
         .shader(shader().clone())
         .shader_values(values)

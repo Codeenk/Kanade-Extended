@@ -10,7 +10,7 @@ use kanade_runtime::MutexExt;
 use kanade_runtime::service::{Service, Write};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Button, Center, Horizontal, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Scroll, Stack,
+    Button, Center, Color, Horizontal, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Scroll, Stack,
     Start, Vertical, Widget, Zone, clock, request_frame,
 };
 
@@ -20,6 +20,7 @@ use crate::cluster::{self, Cluster};
 use crate::config;
 use crate::dock;
 use crate::island::arbiter::SATELLITES;
+use crate::island::fade::Dissolve;
 use crate::island::geometry::{self, Rect};
 use crate::island::presentation::{Content, Input, Presentation, Surface};
 use crate::island::service::IslandService;
@@ -407,13 +408,24 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
     let canvas_at = |layers| in_canvas(shell.as_ref().map(|_| origin), canvas, layers);
 
     let flat_top = hang.edge == geometry::Edge::Top;
+    // the playing track's color along the bottom rim, and a light across an opening Surface
+    let glow = island
+        .track(&monitor.name)
+        .map(Dissolve::target)
+        .filter(|track| track.playing)
+        .map(media::accent);
+    let arrival = island.arrival(&monitor.name, now);
+    let sweep = if island.expanded(&monitor.name) && !island.settled(&monitor.name, now) {
+        arrival
+    } else {
+        0.0
+    };
     let pane = match body_pane(
         pane_body,
         body_rect,
         shape.radius,
         flat_top,
-        plate.is_some(),
-    ) {
+        plate.is_some(), (glow, sweep)) {
         Pane::United(united) => united,
         Pane::Under(under) => canvas_at(vec![Box::new(
             Rectangle::new()
@@ -760,6 +772,9 @@ fn small_clock(monitor: &Monitor, body: Rect, tuck: f32) -> Rectangle {
         .child(Row::new(time).align(Center))
 }
 
+// how far each ear curves out of the body at the top edge
+const EAR: f32 = 10.0;
+
 // the cluster over the form, at the body's trailing end, or its top corner once a Surface is open
 fn marks(cluster: Option<Cluster>, body: Rect, sideways: bool) -> Option<Box<dyn Widget>> {
     Some(Box::new(cluster?.draw(body, sideways)))
@@ -807,15 +822,32 @@ enum Pane {
  * merged, one pane under both the Island's body and the Dock's plate, in the window's
  * coordinates, which cuts its fill to the two united; the body then has none of its own
  */
-fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, flat_top: bool, merged: bool) -> Pane {
+fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, flat_top: bool, merged: bool, (glow, sweep): (Option<Color>, f32)) -> Pane {
     if !merged {
-        return Pane::Under(Box::new(pane::layer(pane::Pane {
+        let ear = if flat_top {
+            EAR.min(body.height / 2.0)
+        } else {
+            0.0
+        };
+        let lone = pane::layer(pane::Pane {
             width: body.width,
             height: body.height,
             radius,
             flat_top,
+            ear,
+            glow,
+            sweep,
             united: None,
-        })));
+        });
+
+        // the ears reach out past the body on each side
+        return Pane::Under(Box::new(
+            Rectangle::new()
+                .width(body.width)
+                .height(body.height)
+                .align_child(Start, Start)
+                .child(lone.translate(-ear, 0.0)),
+        ));
     }
 
     let (x, y, width, height) = pane_body.bounds();
@@ -831,6 +863,9 @@ fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, flat_top: bool, mer
                 height,
                 radius,
                 flat_top,
+                ear: 0.0,
+                glow: None,
+                sweep: 0.0,
                 united: Some(scene::within(pane_body, (x, y))),
             })),
     ))

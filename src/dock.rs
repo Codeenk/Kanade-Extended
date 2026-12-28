@@ -1240,6 +1240,9 @@ pub fn window(monitor: &Monitor) -> LayerWindow {
                 height: strip_at.height,
                 radius: radius::CARD,
                 flat_top: false,
+                ear: 0.0,
+                glow: None,
+                sweep: 0.0,
                 united: None,
             }));
 

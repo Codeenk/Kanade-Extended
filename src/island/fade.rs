@@ -11,15 +11,21 @@ use std::time::{Duration, Instant};
 
 use super::motion::{Mode, Spring};
 
+// how far below its place a section starts, and how far past it it swings
+const CASCADE_LIFT: f32 = 24.0;
+const BOUNCE: f32 = 1.4;
+
 // Sections rise in order while content arrives; long Surfaces share the last section's start.
 pub fn section_pose(section: usize, arrival: f32, mode: Mode) -> (f32, f32) {
-    let start = section.min(5) as f32 * 0.1;
-    let share = ((arrival - start) / 0.5).clamp(0.0, 1.0);
+    let start = section.min(6) as f32 * 0.09;
+    let share = ((arrival - start) / 0.45).clamp(0.0, 1.0);
     let opacity = 1.0 - (1.0 - share).powi(3);
     let lift = if mode == Mode::Reduced {
         0.0
     } else {
-        10.0 * (1.0 - opacity)
+        // eases out past its place and settles back, so each section lands with a small bounce
+        let left = share - 1.0;
+        CASCADE_LIFT * -(BOUNCE + 1.0) * left.powi(3) - CASCADE_LIFT * BOUNCE * left.powi(2)
     };
     (opacity, lift)
 }
