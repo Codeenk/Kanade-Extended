@@ -46,8 +46,8 @@ use crate::island::motion::{Mode, REDUCED_FADE};
 use crate::island::presentation::LauncherStyle;
 use crate::island::service::Timings;
 use crate::look::{
-    Along, Anchor, Bounce, DockSize, Edge, Entrance, Finish, LockBackdrop, LyricsSource, Magnify,
-    Merge, Placement, SddmBackground, ShellMode, Tone, UiDescribe, Visualizer,
+    Accent, Along, Anchor, Bounce, DockSize, Edge, Entrance, Finish, LockBackdrop, LyricsSource,
+    Magnify, Merge, Placement, SddmBackground, ShellMode, Tone, UiDescribe, Visualizer,
 };
 use crate::modules;
 use crate::sources::accessibility;
@@ -317,6 +317,9 @@ pub struct Appearance {
     // share the tone with supported desktop, GTK, Qt and Zen appearance adapters
     pub sync: bool,
 
+    // the color of what is on, on the Island, Dock and Banners
+    pub accent: Accent,
+
     // the family every label is set in, else Open Sauce One
     pub font: Option<String>,
 
@@ -340,6 +343,7 @@ impl Default for Appearance {
             tone: Tone::default(),
             finish: Finish::default(),
             sync: false,
+            accent: Accent::default(),
             font: None,
             accessibility: true,
             scale: 100,
@@ -1185,6 +1189,9 @@ pub enum Kind {
     // a line of text, not empty; unset is none
     Text(Field<Option<String>>),
 
+    // "mono", "system" or "#rrggbb" (`Accent`)
+    Accent(Field<Option<String>>),
+
     // a PAM service file name in PAM's directories: letters, digits, dots, dashes and underscores,
     // up to 64, not starting with a dot or a dash, no path or whitespace; unset is none
     PamService(Field<Option<String>>),
@@ -1287,6 +1294,13 @@ impl Kind {
                     .filter(|text| !text.trim().is_empty() && !text.contains('\n'))
                     .ok_or("expected a line of text")?;
                 (field.set)(config, Some(text.trim().to_owned()));
+            }
+            Kind::Accent(field) => {
+                let accent = value
+                    .as_str()
+                    .and_then(Accent::parse)
+                    .ok_or(Accent::EXPECTED)?;
+                (field.set)(config, Some(accent.name()));
             }
             Kind::PamService(field) => {
                 let text = value.as_str();
@@ -1551,9 +1565,11 @@ impl Kind {
                 Value::Integer(i64::try_from((field.get)(config).as_secs() / 60).ok()?)
             }
             Kind::Choice(_, field) => Value::String((field.get)(config).to_owned()),
-            Kind::Path(field) | Kind::Text(field) | Kind::Node(field) | Kind::PamService(field) => {
-                Value::String((field.get)(config)?)
-            }
+            Kind::Path(field)
+            | Kind::Text(field)
+            | Kind::Accent(field)
+            | Kind::Node(field)
+            | Kind::PamService(field) => Value::String((field.get)(config)?),
             Kind::Location(field) => (field.get)(config)?.value(),
             Kind::DayTime(field) => Value::String((field.get)(config)?.to_string()),
             Kind::DesktopIds(field)
@@ -1618,9 +1634,11 @@ impl Kind {
             | Kind::Count(_, field) => field.copy(from, to),
             Kind::Minutes(_, field) => field.copy(from, to),
             Kind::Choice(_, field) => field.copy(from, to),
-            Kind::Path(field) | Kind::Text(field) | Kind::Node(field) | Kind::PamService(field) => {
-                field.copy(from, to)
-            }
+            Kind::Path(field)
+            | Kind::Text(field)
+            | Kind::Accent(field)
+            | Kind::Node(field)
+            | Kind::PamService(field) => field.copy(from, to),
             Kind::Location(field) => field.copy(from, to),
             Kind::DayTime(field) => field.copy(from, to),
             Kind::DesktopIds(field)
@@ -1864,6 +1882,22 @@ pub const ISLAND: &[Setting] = &[
         ),
         tail: Tail {
             hint: Some("What the Island, Dock and Banners are made of"),
+            ..Tail::DEFAULT
+        },
+    },
+    Setting {
+        key: "appearance.accent",
+        label: "Accent color",
+        help: "the color of what is on, filled or chosen on the Island, Dock and Banners: \"mono\", black and white; \"system\", the desktop's colors as Matugen derives them from the wallpaper; or a color of your own as \"#rrggbb\", lifted if it could not be seen on the body",
+        kind: Kind::Accent(Field {
+            get: |config| Some(config.appearance.accent.name()),
+            set: |config, name| {
+                config.appearance.accent =
+                    name.as_deref().and_then(Accent::parse).unwrap_or_default()
+            },
+        }),
+        tail: Tail {
+            hint: Some("mono, system, or a color like #7aa2f7"),
             ..Tail::DEFAULT
         },
     },
@@ -5129,6 +5163,7 @@ mod tests {
                 "shell.align",
                 "appearance.tone",
                 "appearance.finish",
+                "appearance.accent",
                 "appearance.sync",
                 "appearance.accessibility",
                 "animation.speed",

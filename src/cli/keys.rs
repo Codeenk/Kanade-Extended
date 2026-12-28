@@ -112,6 +112,9 @@ fn leaf(setting: &Setting, defaults: &config::Config) -> Json {
         Kind::Count(count, _) => whole(count.range),
         Kind::Choice(choices, _) => json!({ "type": "string", "enum": choices.names }),
         Kind::Path(_) | Kind::Text(_) => json!({ "type": "string", "minLength": 1 }),
+        Kind::Accent(_) => {
+            json!({ "type": "string", "pattern": "^(mono|system|#[0-9a-fA-F]{6})$" })
+        }
         Kind::PamService(_) => {
             json!({ "type": "string", "pattern": "^([a-zA-Z0-9_][a-zA-Z0-9._-]{0,63})?$" })
         }
@@ -209,6 +212,7 @@ fn parse(setting: &Setting, raw: &str) -> Result<Value, String> {
         Kind::Choice(..)
             | Kind::Path(_)
             | Kind::Text(_)
+            | Kind::Accent(_)
             | Kind::PamService(_)
             | Kind::Node(_)
             | Kind::DayTime(_)

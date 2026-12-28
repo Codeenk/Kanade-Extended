@@ -238,7 +238,7 @@ pub const PAGES: &[Page] = &[
             },
             Section {
                 title: "Finish",
-                rows: &[Row::Key("appearance.finish")],
+                rows: &[Row::Key("appearance.finish"), Row::Key("appearance.accent")],
             },
             Section {
                 title: "Type",

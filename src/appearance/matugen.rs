@@ -147,7 +147,9 @@ pub fn island_roles(finish: Finish) -> ThemeRoles {
         roles.outline = kanade_runtime::Color::rgba(255, 255, 255, 28);
     }
 
-    roles
+    let accent = crate::config::get().appearance.accent;
+
+    crate::theme::accented(roles, accent, finish == Finish::Paper)
 }
 
 pub fn tone_changed(tone: Tone) {

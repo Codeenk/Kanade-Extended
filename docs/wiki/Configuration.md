@@ -50,6 +50,8 @@ align = "center"
 tone = "dark"
 # what the Island, Dock and Banners are made of, tinted toward the wallpaper's hue in each: "tinted-solid", dark with light text, "paper", light with dark ink, or "blur", the tinted solid translucent over what the compositor blurs behind it, paper while `appearance.tone` is "light". Blur needs niri 26.04 with ext_background_effect, or Umbriel with the blur-kanade layer rule; without either it draws the opaque tinted solid
 finish = "tinted-solid"
+# the color of what is on, filled or chosen on the Island, Dock and Banners: "mono", black and white; "system", the desktop's colors as Matugen derives them from the wallpaper; or a color of your own as "#rrggbb", lifted if it could not be seen on the body
+accent = "mono"
 # sets the desktop color preference and paired GTK theme; writes the wallpaper colors for GTK, qt5ct/qt6ct, KDE apps, niri, kitty and Pywalfox. Kvantum gives way to Darkly or Fusion; GTK and Qt apps need restart. Other apps are unchanged
 sync = false
 # follow the desktop's reduced motion and higher contrast preferences (the settings portal): the first turns reduced_motion on, the second makes the Island, Dock and Banners a solid finish, with nothing written to your files; reduced_motion = true or KANADE_REDUCED_MOTION=1 win over a desktop that does not ask, KANADE_REDUCED_MOTION=0 over one that does; the desktop is followed live while the shell runs, and turning this on or off applies at the next reload, which Settings makes, without a restart

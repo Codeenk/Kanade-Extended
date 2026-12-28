@@ -418,7 +418,9 @@ fn header_battery_pill() -> Option<Rectangle> {
     if level.charging {
         items.push(Box::new(Icon::Bolt.on(12.0, tone)));
     }
-    items.push(Box::new(crate::view::status::battery_icon(16.0, percent, tone)));
+    items.push(Box::new(crate::view::status::battery_icon(
+        16.0, percent, tone,
+    )));
 
     let label = match remaining {
         Some(said) => format!("{percent}% · {said}"),
@@ -576,18 +578,8 @@ fn quick_toggles(monitor: &str, dnd: Option<bool>, ring: Option<&At>) -> Row {
         width,
         on(At::Caffeine),
     );
-    let dnd_btn = compact_toggle(
-        self::dnd(dnd),
-        "DND",
-        width,
-        on(At::Dnd),
-    );
-    let night = compact_toggle(
-        self::night_light(),
-        "Night",
-        width,
-        on(At::NightLight),
-    );
+    let dnd_btn = compact_toggle(self::dnd(dnd), "DND", width, on(At::Dnd));
+    let night = compact_toggle(self::night_light(), "Night", width, on(At::NightLight));
     let cap = capture_toggle(monitor, width, on(At::Capture));
 
     Row::new(children![caff, dnd_btn, night, cap])
@@ -832,11 +824,16 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
         Icon::Previous,
         32.0,
         None,
-        deck.can_previous.then(|| Control::Previous(deck.name.clone())),
+        deck.can_previous
+            .then(|| Control::Previous(deck.name.clone())),
         ring == Some(&At::MediaPrev),
     );
     let play = media_btn(
-        if track.playing { Icon::Pause } else { Icon::Play },
+        if track.playing {
+            Icon::Pause
+        } else {
+            Icon::Play
+        },
         40.0,
         Some(roles.primary),
         if track.playing {
@@ -858,7 +855,11 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
         .width(inner_w)
         .height(40.0)
         .align_child(Center, Center)
-        .child(Row::new(children![prev, play, next]).gap(18.0).align(Center));
+        .child(
+            Row::new(children![prev, play, next])
+                .gap(18.0)
+                .align(Center),
+        );
 
     tile.child(
         Column::new(children![top, progress, transport])
@@ -1275,9 +1276,7 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
     let mut parts = children![knob, words];
 
     if opens.is_some() {
-        parts.push(Box::new(
-            Icon::Forward.on(16.0, quiet),
-        ));
+        parts.push(Box::new(Icon::Forward.on(16.0, quiet)));
     }
 
     let switch = Rectangle::new()
@@ -1449,13 +1448,9 @@ fn brightness_column(ring: Option<&At>) -> Column {
 
     // a desktop monitor has no backlight to set
     let tall = match screen {
-        Some(percent) => Slider::Brightness.tall(
-            TALL,
-            height,
-            percent,
-            false,
-            ring == Some(&At::Brightness),
-        ),
+        Some(percent) => {
+            Slider::Brightness.tall(TALL, height, percent, false, ring == Some(&At::Brightness))
+        }
         None => slider::column(TALL, height, 0.0, None)
             .border_if(ring == Some(&At::Brightness))
             .opacity(DISABLED),
@@ -1560,7 +1555,8 @@ fn power_controls(ring: Option<&At>, now: Instant) -> Row {
     }
 
     let items = power_leaves(modules::on("lock"));
-    let btn_width = (WIDTH - POWER_GAP * (items.len().saturating_sub(1)) as f32) / items.len() as f32;
+    let btn_width =
+        (WIDTH - POWER_GAP * (items.len().saturating_sub(1)) as f32) / items.len() as f32;
 
     let buttons = items
         .into_iter()
@@ -1587,7 +1583,11 @@ fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Recta
         Leave::Ending(Ending::PowerOff) => (Icon::Power, "Power off", "power off"),
         Leave::Ending(Ending::Hibernate) => (Icon::Moon, "Hibernate", "hibernate"),
     };
-    let label = if confirming { "Confirm?" } else { default_label };
+    let label = if confirming {
+        "Confirm?"
+    } else {
+        default_label
+    };
     let (fill, ink) = if confirming {
         let crit = theme::signals().critical;
         (crit, contrast_ink(crit))
@@ -1625,10 +1625,7 @@ fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Recta
 }
 
 fn relative_time(received: SystemTime, now: SystemTime) -> String {
-    let secs = now
-        .duration_since(received)
-        .unwrap_or_default()
-        .as_secs();
+    let secs = now.duration_since(received).unwrap_or_default().as_secs();
     if secs < 60 {
         String::from("just now")
     } else if secs < 3600 {
@@ -1697,9 +1694,8 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         ));
     }
 
-    let mut header_children: Vec<Box<dyn Widget>> = vec![Box::new(
-        Row::new(left_header).gap(6.0).align(Center),
-    )];
+    let mut header_children: Vec<Box<dyn Widget>> =
+        vec![Box::new(Row::new(left_header).gap(6.0).align(Center))];
 
     if count > 0 {
         let clear_label = Text::new("Clear all")
@@ -1756,8 +1752,7 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         )
     } else {
         let now_sys = SystemTime::now();
-        let content_h =
-            count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
+        let content_h = count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
         let viewport_h = content_h.min(NOTIF_LIST_MAX);
         let most = (content_h - viewport_h).max(0.0);
         let clamped_offset = notif_offset.clamp(0.0, most);
@@ -1888,11 +1883,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
             .elide()
     ];
 
-    let body_preview: String = toast
-        .body
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let body_preview: String = toast.body.split_whitespace().collect::<Vec<_>>().join(" ");
     if !body_preview.is_empty() {
         lines.push(Box::new(
             Text::new(body_preview)
@@ -1962,7 +1953,8 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
 fn scroll_notifs(lines: f32, most: f32) {
     let visit = IslandService::read().visit();
     let mut focus = Focus::read().of(visit, false).hidden();
-    focus.notif_offset = (focus.notif_offset.clamp(0.0, most) + lines * NOTIF_WHEEL).clamp(0.0, most);
+    focus.notif_offset =
+        (focus.notif_offset.clamp(0.0, most) + lines * NOTIF_WHEEL).clamp(0.0, most);
     set(focus);
 }
 

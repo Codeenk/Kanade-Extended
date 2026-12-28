@@ -11,7 +11,7 @@ use std::ffi::CString;
 use fontconfig::{FC_FAMILY, FC_STYLE, Fontconfig, Pattern};
 use kanade_runtime::{App, Color};
 
-use crate::look::Finish;
+use crate::look::{Accent, Finish};
 
 pub mod tint;
 
@@ -132,6 +132,52 @@ pub const ISLAND_LIGHT: ThemeRoles = ThemeRoles {
     surface_container_high: Color::rgba(0, 0, 0, 26),
     outline: Color::rgba(0, 0, 0, 46),
 };
+
+/*
+ * the wallpaper's roles as `appearance.accent` wants them: as they are for "system", else black and
+ * white, with the chosen color on what is on or filled. `light` is paper's ramp
+ */
+pub fn accented(roles: ThemeRoles, accent: Accent, light: bool) -> ThemeRoles {
+    if accent == Accent::System {
+        return roles;
+    }
+
+    let neutral = if light { ISLAND_LIGHT } else { ISLAND_DARK };
+
+    // a dark body is already black (ADR 0050); paper's surfaces carry the wallpaper's hue
+    let surfaces = if light { neutral } else { roles };
+
+    let mut mono = ThemeRoles {
+        primary: neutral.on_surface,
+        on_primary: neutral.surface,
+        surface: surfaces.surface,
+        surface_container: surfaces.surface_container,
+        surface_container_high: surfaces.surface_container_high,
+        ..neutral
+    };
+
+    if let Accent::Custom(mut color) = accent {
+        // one too close to the body is lifted until it can be seen on it
+        for _ in 0..16 {
+            if contrast(color, mono.surface) >= 3.0 {
+                break;
+            }
+
+            color = over(faded(neutral.on_surface, 0.15), color);
+        }
+
+        let (black, white) = (SEMANTIC.island_surface, SEMANTIC.on_island_surface);
+
+        mono.primary = color;
+        mono.on_primary = if contrast(color, black) >= contrast(color, white) {
+            black
+        } else {
+            white
+        };
+    }
+
+    mono
+}
 
 // the Island's roles, the same whatever `appearance.tone` is: tinted by the wallpaper, dark or
 // light as `appearance.finish` says
@@ -472,6 +518,41 @@ pub fn channels(color: Color) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mono_keeps_no_wallpaper_color() {
+        let tinted = ThemeRoles {
+            primary: Color::rgb(120, 180, 255),
+            on_surface: Color::rgb(200, 210, 255),
+            ..ISLAND_DARK
+        };
+        let mono = accented(tinted, Accent::Mono, false);
+
+        assert_eq!(mono.primary, ISLAND_DARK.on_surface);
+        assert_eq!(mono.on_surface, ISLAND_DARK.on_surface);
+        assert_eq!(accented(tinted, Accent::System, false), tinted);
+    }
+
+    #[test]
+    fn a_custom_accent_stays_visible_and_readable() {
+        for light in [false, true] {
+            for hex in ["#000000", "#ffffff", "#2233aa", "#ffd84d"] {
+                let roles = accented(ISLAND_DARK, Accent::parse(hex).unwrap(), light);
+
+                assert!(
+                    contrast(roles.primary, roles.surface) >= 3.0,
+                    "{hex} {light}"
+                );
+                assert!(
+                    contrast(roles.on_primary, roles.primary) >= 3.0,
+                    "{hex} {light}"
+                );
+            }
+        }
+
+        assert_eq!(Accent::parse("#12345"), None);
+        assert_eq!(Accent::parse("blue"), None);
+    }
 
     fn roles(surface: Color, text: Color, primary: Color, container: u8, high: u8) -> ThemeRoles {
         let alpha =

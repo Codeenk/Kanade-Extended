@@ -732,7 +732,9 @@ fn reset_inputs(changed: Option<&[Vec<String>]>) {
                 (field.get)(&read).unwrap_or_default()
             }
             Kind::Text(_) => continue,
-            Kind::Node(field) | Kind::PamService(field) => (field.get)(&read).unwrap_or_default(),
+            Kind::Accent(field) | Kind::Node(field) | Kind::PamService(field) => {
+                (field.get)(&read).unwrap_or_default()
+            }
             Kind::Location(field) => (field.get)(&read)
                 .map(|at| format!("{}, {}", at.latitude, at.longitude))
                 .unwrap_or_default(),

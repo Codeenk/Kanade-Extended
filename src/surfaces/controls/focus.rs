@@ -278,7 +278,14 @@ impl Focus {
         has_lock: bool,
         has_notifs: bool,
     ) -> Vec<Vec<(At, f32)>> {
-        grid(self.sub.as_ref(), rows, stop, has_media, has_lock, has_notifs)
+        grid(
+            self.sub.as_ref(),
+            rows,
+            stop,
+            has_media,
+            has_lock,
+            has_notifs,
+        )
     }
 
     // a listing sub-surface: its header, then rows that scroll

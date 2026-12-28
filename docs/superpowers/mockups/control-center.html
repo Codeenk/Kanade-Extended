@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Kanade Control Center designs</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:linear-gradient(160deg,#3b4a6b,#8a6a72 60%,#c79a7a);font:13px/1.25 Inter,"Noto Sans",system-ui,sans-serif;color:#f2f3f7;padding:0 24px 32px;min-height:100vh}
+.row{display:flex;gap:40px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+.col{width:440px}
+.cap{margin:14px 4px 0;background:#000c;border-radius:12px;padding:10px 14px}
+.cap b{font-size:15px}.cap p{color:#c4c7d0;font-size:12px}
+.notch{width:440px;height:752px;background:#000;border-radius:0 0 30px 30px;position:relative;padding:14px;display:flex;flex-direction:column;gap:10px}
+.notch:before,.notch:after{content:"";position:absolute;top:0;width:14px;height:14px}
+.notch:before{left:-14px;background:radial-gradient(circle at 0 100%,#0000 13.5px,#000 14px)}
+.notch:after{right:-14px;background:radial-gradient(circle at 100% 100%,#0000 13.5px,#000 14px)}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.f{display:flex;align-items:center;gap:10px}.g{flex:1;min-width:0}.sb{justify-content:space-between}
+.s{font-size:11px;opacity:.65}.t{font-weight:650}.n{font-variant-numeric:tabular-nums}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{border-radius:99px;padding:5px 10px;font-size:11px;display:flex;gap:6px;align-items:center}
+.round{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none}
+.eq{display:flex;gap:3px;align-items:center;height:18px}.eq i{width:3px;border-radius:2px;background:currentColor}
+.grid{display:grid;gap:8px}
+
+/* A: Aurora */
+.a .hero{border-radius:24px;padding:14px;background:radial-gradient(120% 130% at 0 0,#8d4bd6 0,#47257f 42%,#170d2b 100%);border:1px solid #ffffff24}
+.a .art{width:74px;height:74px;border-radius:18px;background:conic-gradient(from 210deg,#ffd36b,#ff5c8a,#7a5cff,#35d0ff,#ffd36b);box-shadow:0 10px 26px #8d4bd688}
+.a .bar{height:5px;border-radius:9px;background:#ffffff30}.a .bar u{display:block;height:100%;width:72%;border-radius:9px;background:linear-gradient(90deg,#fff,#d9b8ff)}
+.a .conn{border-radius:20px;padding:11px;background:linear-gradient(135deg,#1c6dff,#0e3f9e)}
+.a .conn .round{background:#fff;color:#1253c9}
+.a .q{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px}
+.a .q .round{width:50px;height:50px;background:#17181d;border:1px solid #ffffff14}
+.a .q.on .round{background:linear-gradient(145deg,#ffb347,#ff6a3d);box-shadow:0 6px 18px #ff6a3d66;border:0}
+.a .sl{height:38px;border-radius:19px;background:#17181d;position:relative;overflow:hidden}
+.a .sl u{position:absolute;inset:0 auto 0 0;border-radius:19px}
+.a .sl div{position:absolute;inset:0;padding:0 14px;color:#fff;mix-blend-mode:difference}
+.a .seg{display:flex;background:#17181d;border-radius:99px;padding:4px}
+.a .seg span{flex:1;text-align:center;padding:6px;border-radius:99px;font-size:12px}
+.a .seg .on{background:linear-gradient(90deg,#2fd38a,#20b8c9);color:#03130f;font-weight:700}
+.a .pw .round{width:44px;height:44px;background:#17181d}
+.a .note{background:#141519;border-radius:18px;padding:10px 12px;border:1px solid #ffffff12}
+
+/* B: Console */
+.b{--l:#c8ff4a;font-family:"JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;gap:0!important;padding:16px!important}
+.b .sec{border-top:1px solid #ffffff1f;padding:10px 0}
+.b .lab{font-size:10px;letter-spacing:.18em;color:#7d828c;text-transform:uppercase;margin-bottom:7px}
+.b .big{font-size:52px;font-weight:300;letter-spacing:-.04em;line-height:1}
+.b .dot{width:7px;height:7px;border-radius:50%;background:#444;flex:none}.b .on .dot{background:var(--l);box-shadow:0 0 9px var(--l)}
+.b .box{border:1px solid #ffffff22;border-radius:8px;padding:9px}
+.b .box.on{border-color:var(--l);background:#c8ff4a12}
+.b .dial{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;position:relative}
+.b .dial:before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 225deg,var(--l) calc(var(--v)*2.7deg),#2a2c31 0 270deg,#0000 0);-webkit-mask:radial-gradient(circle,#0000 39px,#000 40px)}
+.b .dial b{font-size:22px;font-weight:400}
+.b .ticks{height:14px;background:repeating-linear-gradient(90deg,#33363d 0 3px,#0000 3px 7px)}
+.b .ticks u{display:block;height:100%;width:72%;background:repeating-linear-gradient(90deg,var(--l) 0 3px,#0000 3px 7px)}
+.b .art{width:52px;height:52px;border-radius:6px;background:repeating-radial-gradient(circle,#111 0 2px,#2b2d33 2px 4px);border:1px solid #ffffff30}
+.b .seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #ffffff22;border-radius:8px;overflow:hidden}
+.b .seg span{text-align:center;padding:7px 0;font-size:10px;letter-spacing:.08em}.b .seg .on{background:var(--l);color:#000;font-weight:700}
+
+/* C: Candy bento */
+.c .tile{border-radius:22px;padding:12px}
+.c .dark{background:#15161a}
+.c .wifi{background:#4f8cff;color:#04122e}.c .bt{background:#8f7bff;color:#130a35}
+.c .vs{width:62px;height:178px;border-radius:22px;background:#1b1c21;position:relative;overflow:hidden;flex:none}
+.c .vs u{position:absolute;left:0;right:0;bottom:0}
+.c .vs span{position:absolute;bottom:12px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:4px;color:#111;font-weight:700;font-size:12px}
+.c .media{background:linear-gradient(150deg,#ff8a5b,#e8457a);color:#22060f;height:178px;display:flex;flex-direction:column;justify-content:space-between}
+.c .art{width:56px;height:56px;border-radius:16px;background:conic-gradient(from 120deg,#2b1055,#7597de,#ffd1a1,#2b1055);border:2px solid #0003}
+.c .bar{height:6px;border-radius:9px;background:#0003}.c .bar u{display:block;width:72%;height:100%;border-radius:9px;background:#22060f}
+.c .q{height:58px;border-radius:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;background:#1b1c21;font-size:11px;font-weight:650}
+.c .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.c .seg span{border-radius:16px;text-align:center;padding:9px 0;background:#1b1c21;font-size:12px}
+.c .pw span{height:50px;border-radius:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10px;font-weight:650;background:#1b1c21}
+.c .note{background:#f4efe6;color:#16130f;border-radius:20px;padding:10px 12px}
+</style>
+<div class="row" id="row"></div>
+<script>
+const P={wifi:'M2 9a15 15 0 0 1 20 0M5.5 13a10 10 0 0 1 13 0M9 16.5a5 5 0 0 1 6 0M12 20h.01',bt:'M7 7l10 10-5 4V3l5 4L7 17',cup:'M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1a3 3 0 0 1 0 6h-1M8 3v2M12 3v2',moon:'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z',night:'M4 18h16M7 14a5 5 0 0 1 10 0M12 4v2M4.5 8l1.5 1.5M19.5 8L18 9.5',cap:'M4 4h16v16H4zM9 9h6v6H9z',prev:'M11 6l-7 6 7 6zM20 6l-7 6 7 6z',next:'M13 6l7 6-7 6zM4 6l7 6-7 6z',pause:'M8 5v14M16 5v14',vol:'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11',sun:'M12 8a4 4 0 1 0 .01 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19',bolt:'M13 3L5 14h6l-1 7 8-11h-6z',lock:'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',out:'M10 4H5v16h5M14 8l4 4-4 4M18 12H9',re:'M20 12a8 8 0 1 1-2.5-5.8M19 3v4h-4',off:'M12 3v8M7 6.5a8 8 0 1 0 10 0',bell:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',ch:'M9 6l6 6-6 6',x:'M6 6l12 12M18 6L6 18',set:'M4 8h10M18 8h2M16 6v4M4 16h2M10 16h10M8 14v4',bat:'M3 8h15v8H3zM21 11v2M5.5 10.5h10v3h-10z'};
+const i=n=>`<svg viewBox="0 0 24 24"><path d="${P[n]}"/></svg>`;
+const eq=`<span class="eq"><i style="height:7px"></i><i style="height:16px"></i><i style="height:11px"></i><i style="height:5px"></i></span>`;
+const Q=[['cup','Caffeine'],['moon','DND'],['night','Night'],['cap','Capture']];
+const PW=[['lock','Lock'],['moon','Suspend'],['out','Log out'],['re','Reboot'],['off','Power off']];
+
+const A=`<div class="notch a">
+<div class="f sb"><div><span class="t n" style="font-size:24px">19:21</span> <span class="s">Monday, 28 Dec</span></div><div class="f"><span class="pill" style="background:#1d3a28;color:#7dffb0">${i('bat')}100%</span><span class="round" style="background:#17181d">${i('set')}</span></div></div>
+<div class="hero"><div class="f" style="gap:12px"><div class="art"></div><div class="g"><div class="t one" style="font-size:16px">Midnight City Lights</div><div class="s">Neon Harbor</div><div style="margin-top:7px;color:#e7d4ff">${eq}</div></div></div>
+<div class="bar" style="margin-top:12px"><u></u></div><div class="f sb s n" style="margin-top:4px"><span>2:41</span><span>3:44</span></div>
+<div class="f" style="justify-content:center;gap:28px">${i('prev')}<span class="round" style="width:46px;height:46px;background:#fff;color:#2a1150">${i('pause')}</span>${i('next')}</div></div>
+<div class="grid" style="grid-template-columns:1fr 1fr">${[['wifi','Wi-Fi','Home network'],['bt','Bluetooth','On']].map(c=>`<div class="conn f"><span class="round">${i(c[0])}</span><div class="g"><div class="t">${c[1]}</div><div class="s one">${c[2]}</div></div>${i('ch')}</div>`).join('')}</div>
+<div class="grid" style="grid-template-columns:repeat(4,1fr)">${Q.map((q,k)=>`<div class="q ${k==2?'on':''}"><span class="round">${i(q[0])}</span>${q[1]}</div>`).join('')}</div>
+<div class="sl"><u style="width:86%;background:linear-gradient(90deg,#3a7bff,#9ee6ff)"></u><div class="f sb">${i('vol')}<span class="f n">86 ${i('ch')}</span></div></div>
+<div class="sl"><u style="width:62%;background:linear-gradient(90deg,#ff8a3d,#ffe27a)"></u><div class="f sb">${i('sun')}<span class="n">62</span></div></div>
+<div class="seg"><span>Power Saver</span><span class="on">Balanced</span><span>Performance</span></div>
+<div class="f sb pw" style="padding:0 6px">${PW.map((p,k)=>`<div style="text-align:center;font-size:10px"><span class="round" style="margin:auto;${k==4?'background:#3a1216;color:#ff7b7b':''}">${i(p[0])}</span>${p[1]}</div>`).join('')}</div>
+<div class="f sb"><span class="f t">${i('bell')}Notifications <span class="pill" style="background:#3a7bff">2</span></span><span class="pill" style="background:#17181d">Clear all</span></div>
+<div class="note"><div class="f sb s"><span>Messages · <b style="color:#ff8b8b">Urgent</b></span><span class="f">just now ${i('x')}</span></div><div class="t">Sam</div><div class="s one">Are we still on for tonight? Bring the charger if you can.</div></div>
+</div>`;
+
+const B=`<div class="notch b">
+<div class="f sb" style="padding-bottom:10px;align-items:flex-end"><div class="big n">19:21</div><div style="text-align:right"><div class="f" style="justify-content:flex-end">${i('bat')}<span class="n">100%</span>${i('set')}</div><div class="lab" style="margin:8px 0 0">Mon · 28 Dec</div></div></div>
+<div class="sec"><div class="lab">Links</div><div class="grid" style="grid-template-columns:1fr 1fr">${[['wifi','WI-FI','Home network'],['bt','BLUETOOTH','On']].map(c=>`<div class="box on f">${i(c[0])}<div class="g"><div style="font-size:11px">${c[1]}</div><div class="s one">${c[2]}</div></div><span class="dot"></span>${i('ch')}</div>`).join('')}</div>
+<div class="grid" style="grid-template-columns:repeat(4,1fr);margin-top:8px">${Q.map((q,k)=>`<div class="box ${k==1?'on':''}"><div class="f sb">${i(q[0])}<span class="dot"></span></div><div style="font-size:10px;margin-top:6px">${q[1].toUpperCase()}</div></div>`).join('')}</div></div>
+<div class="sec"><div class="f"><div class="art"></div><div class="g"><div class="one">Midnight City Lights</div><div class="s">Neon Harbor</div></div><span style="color:#c8ff4a">${eq}</span>${i('prev')}<span class="round" style="border:1px solid #c8ff4a;color:#c8ff4a">${i('pause')}</span>${i('next')}</div>
+<div class="f s n" style="margin-top:8px">2:41<div class="ticks g"><u></u></div>3:44</div></div>
+<div class="sec f" style="justify-content:space-around">${[['vol','Volume',86],['sun','Bright',62]].map((d,k)=>`<div style="text-align:center"><div class="dial" style="--v:${d[2]}"><b class="n">${d[2]}</b></div><div class="f lab" style="justify-content:center;margin:0">${i(d[0])}${d[1]}${k?'':i('ch')}</div></div>`).join('')}</div>
+<div class="sec"><div class="seg"><span>SAVER</span><span class="on">BALANCED</span><span>PERFORM</span></div>
+<div class="grid" style="grid-template-columns:repeat(5,1fr);margin-top:8px">${PW.map((p,k)=>`<div class="box" style="text-align:center;padding:7px 0;font-size:9px;${k==4?'border-color:#ff5a4f;color:#ff5a4f':''}"><div style="display:grid;place-items:center">${i(p[0])}</div>${p[1].toUpperCase()}</div>`).join('')}</div></div>
+<div class="sec"><div class="f sb"><div class="lab" style="margin:0">Notifications [2]</div><span class="s">CLEAR ALL</span></div>
+<div class="box" style="margin-top:8px;border-left:3px solid #ff5a4f"><div class="f sb s"><span>Messages · URGENT</span><span class="f">now ${i('x')}</span></div><div>Sam</div><div class="s one">Are we still on for tonight? Bring the charger.</div></div></div>
+</div>`;
+
+const C=`<div class="notch c">
+<div class="f sb" style="padding:0 4px"><div><div class="t n" style="font-size:30px;line-height:1">19:21</div><div class="s">Monday, 28 December</div></div><div class="f"><span class="pill" style="background:#c6f36b;color:#152000;font-weight:700">${i('bat')}100%</span><span class="round" style="background:#1b1c21">${i('set')}</span></div></div>
+<div class="grid" style="grid-template-columns:1fr 1fr">${[['wifi','wifi','Wi-Fi','Home network'],['bt','bt','Bluetooth','On']].map(c=>`<div class="tile ${c[0]} f"><span class="round" style="background:#0002">${i(c[1])}</span><div class="g"><div class="t">${c[2]}</div><div class="s one" style="opacity:.75">${c[3]}</div></div>${i('ch')}</div>`).join('')}</div>
+<div class="f" style="align-items:stretch;gap:8px"><div class="tile media g"><div class="f"><div class="art"></div><div class="g"><div class="t one">Midnight City Lights</div><div class="s" style="opacity:.75">Neon Harbor</div></div>${eq}</div>
+<div><div class="bar"><u></u></div><div class="f sb s n" style="margin-top:3px"><span>2:41</span><span>3:44</span></div></div><div class="f" style="justify-content:center;gap:26px">${i('prev')}<span class="round" style="width:42px;height:42px;background:#22060f;color:#ffb59a">${i('pause')}</span>${i('next')}</div></div>
+<div class="vs"><u style="height:86%;background:#6fd3ff"></u><span>${i('vol')}86</span></div><div class="vs"><u style="height:62%;background:#ffd84d"></u><span>${i('sun')}62</span></div></div>
+<div class="f s" style="justify-content:flex-end;margin:-5px 6px -5px 0">Audio mixer ${i('ch')}</div>
+<div class="grid" style="grid-template-columns:repeat(4,1fr)">${Q.map((q,k)=>`<div class="q" ${k==0?'style="background:#ffb454;color:#2a1600"':''}>${i(q[0])}${q[1]}</div>`).join('')}</div>
+<div class="seg"><span>Power Saver</span><span style="background:#c6f36b;color:#152000;font-weight:700">Balanced</span><span>Performance</span></div>
+<div class="grid pw" style="grid-template-columns:repeat(5,1fr)">${PW.map((p,k)=>`<span ${k==4?'style="background:#ff5d5d;color:#2a0000"':''}>${i(p[0])}${p[1]}</span>`).join('')}</div>
+<div class="f sb" style="padding:0 4px"><span class="f t">${i('bell')}Notifications <span class="pill" style="background:#ff8a5b;color:#22060f">2</span></span><span class="pill" style="background:#1b1c21">Clear all</span></div>
+<div class="note"><div class="f sb s"><span class="f">Messages <span class="pill" style="background:#ff5d5d;color:#2a0000;padding:1px 7px">Urgent</span></span><span class="f">just now ${i('x')}</span></div><div class="t">Sam</div><div class="s one">Are we still on for tonight? Bring the charger if you can.</div></div>
+</div>`;
+
+const D=[[A,'A · Aurora','Music is the hero and takes its colour from the album art. Fat gradient sliders, glowing toggles.'],[B,'B · Console','Instrument panel: huge clock, dials, LED dots, one acid-green accent. Quiet and sharp.'],[C,'C · Candy bento','Bold colour blocks, tall side-by-side sliders, paper-white notifications. The loudest.']];
+const only=location.hash.slice(1).toUpperCase();
+row.innerHTML=D.filter(d=>!only||d[1][0]==only).map(d=>`<div class="col">${d[0]}<div class="cap"><b>${d[1]}</b><p>${d[2]}</p></div></div>`).join('');
+</script></html>

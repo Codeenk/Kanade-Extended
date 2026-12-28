@@ -5,6 +5,8 @@ use kanade_runtime::{Horizontal, Vertical};
 
 use crate::island::geometry::{self, Hang, Side};
 
+use kanade_runtime::Color;
+
 // an enum of named options, its first the default
 macro_rules! choice {
     ($(#[$meta:meta])* $name:ident { $($(#[$variant_meta:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
@@ -371,6 +373,51 @@ impl Anchor {
             (Edge::Left, _) | (Edge::Top | Edge::Bottom, Along::Left) => Horizontal::Left,
             (Edge::Right, _) | (Edge::Top | Edge::Bottom, Along::Right) => Horizontal::Right,
             (Edge::Top | Edge::Bottom, Along::Center) => Horizontal::Middle,
+        }
+    }
+}
+
+// the color of what is on, filled or chosen on the Island, Dock and Banners: `appearance.accent`
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Accent {
+    // black and white, whatever the wallpaper is
+    #[default]
+    Mono,
+
+    // the desktop's colors, as derived from the wallpaper
+    System,
+
+    Custom(Color),
+}
+
+impl Accent {
+    pub const EXPECTED: &str = "expected \"mono\", \"system\" or a color like \"#7aa2f7\"";
+
+    pub fn parse(text: &str) -> Option<Accent> {
+        match text.trim() {
+            "mono" => Some(Accent::Mono),
+            "system" => Some(Accent::System),
+            hex => {
+                let hex = hex
+                    .strip_prefix('#')
+                    .filter(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))?;
+                let [_, red, green, blue] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+
+                Some(Accent::Custom(Color::rgb(red, green, blue)))
+            }
+        }
+    }
+
+    pub fn name(self) -> String {
+        match self {
+            Accent::Mono => String::from("mono"),
+            Accent::System => String::from("system"),
+            Accent::Custom(color) => format!(
+                "#{:02x}{:02x}{:02x}",
+                color.red(),
+                color.green(),
+                color.blue()
+            ),
         }
     }
 }

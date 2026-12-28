@@ -15,8 +15,8 @@ use kanade_runtime::{MutexExt, Widget, service::Service};
 
 use crate::modules;
 use crate::sources::audio::{self, Mixer, Node};
-use crate::theme;
 use crate::surfaces::Outline;
+use crate::theme;
 use crate::theme::space::TARGET;
 use crate::view::bar;
 

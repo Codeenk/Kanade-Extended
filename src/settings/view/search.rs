@@ -373,6 +373,7 @@ pub(crate) fn row_stop_id(row: &Line) -> Option<String> {
                 | Kind::DayTime(..)
                 | Kind::Path(..)
                 | Kind::Text(..)
+                | Kind::Accent(..)
                 | Kind::Node(..)
                 | Kind::PamService(..)
                 | Kind::Location(..) => Some(format!("field settings {key}")),
