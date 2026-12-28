@@ -757,7 +757,7 @@ fn tiles(monitor: &str, found: &[PathBuf], current: &[PathBuf], pick: &Pick) -> 
 
     if most > 0.0 {
         let length = (room() * room() / content(count)).max(TARGET);
-        let at = (room() - length) * offset / most;
+        let at = (room() - length) * (offset / most).clamp(0.0, 1.0);
 
         layers.push(Box::new(
             Rectangle::new()

@@ -1716,7 +1716,7 @@ fn panel_view(monitor: &str, search: &Search, panel: &Panel) -> Stack {
 
     if most > 0.0 {
         let length = (search.panel_room() * search.panel_room() / search.offers()).max(TARGET);
-        let at = (search.panel_room() - length) * panel_offset / most;
+        let at = (search.panel_room() - length) * (panel_offset / most).clamp(0.0, 1.0);
 
         layers.push(Box::new(
             Rectangle::new()
@@ -1863,7 +1863,7 @@ fn list(monitor: &str, found: &Found, layout: &Layout, search: &Search) -> Stack
 
     if most > 0.0 {
         let length = (room() * room() / layout.content).max(TARGET);
-        let at = (room() - length) * offset / most;
+        let at = (room() - length) * (offset / most).clamp(0.0, 1.0);
 
         layers.push(Box::new(
             Rectangle::new()

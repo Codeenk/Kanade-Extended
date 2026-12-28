@@ -11,9 +11,10 @@ use std::collections::hash_map::DefaultHasher;
 use std::fs::File;
 use std::hash::{Hash, Hasher};
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Instant, SystemTime};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::sources::notifications::{Notification, Notifications, Urgency};
 use crate::surfaces::controls::relative_time;
@@ -22,7 +23,7 @@ use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
     Center, Column, Cursor, Key, Padding, Rectangle, Row, Scroll, Size, SpaceBetween, Stack, Start,
-    Text, TextInput, Widget, children,
+    Text, TextInput, Widget, children, request_frame,
 };
 use kanade_runtime::{Image, MutexExt};
 
@@ -534,11 +535,6 @@ impl Card {
     fn extra(&self) -> f32 {
         let mut extra = 0.0;
 
-        // a reply pill needs the actions' row where there is none
-        if self.reply.is_some() && self.actions.is_empty() {
-            extra += ACTIONS;
-        }
-
         if self.replying {
             extra += ACTIONS + 8.0;
         }
@@ -554,7 +550,7 @@ impl Card {
         Shape {
             item: Item::Card(self.id),
             look: Look::Card,
-            actions: self.actions.len(),
+            actions: self.actions.len() + usize::from(self.reply.is_some()),
             extra: self.extra(),
         }
     }
@@ -565,6 +561,7 @@ impl Card {
                 id: self.id,
                 default: self.default,
             },
+            Part::Action(index) if index == self.actions.len() => Press::Reply(self.id),
             Part::Action(index) => Press::Action {
                 id: self.id,
                 key: self.actions[index].0.clone(),
@@ -981,7 +978,14 @@ static SWIPE: Mutex<Option<Swipe>> = Mutex::new(None);
 static ROOM: AtomicU32 = AtomicU32::new(0);
 
 // set as a swipe ends, so the release does not also press what is under the pointer
-static SWIPED: AtomicBool = AtomicBool::new(false);
+static SWIPED: Mutex<Option<Instant>> = Mutex::new(None);
+
+// a release is followed by its click at once
+const SWIPE_CLICK: Duration = Duration::from_millis(100);
+
+// a row swiped away: from where, and since when, it slides off before it is dismissed
+static LEAVING: Mutex<Option<(u64, f32, Instant)>> = Mutex::new(None);
+const LEAVE: Duration = Duration::from_millis(170);
 
 // a row where it shows: dragged a third of the way aside and let go, it is dismissed
 fn swipeable(
@@ -998,6 +1002,19 @@ fn swipeable(
         .as_ref()
         .filter(|swipe| swipe.id == id && swipe.by.abs() > SLOP)
         .map_or(0.0, |swipe| swipe.by);
+    let by = match *LEAVING.locked() {
+        Some((leaving, from, since)) if leaving == id => {
+            let part = (since.elapsed().as_secs_f32() / LEAVE.as_secs_f32()).min(1.0);
+
+            // the thread dismisses it; until the list hears, it stays off to the side
+            if part < 1.0 {
+                request_frame();
+            }
+
+            from + (wide.copysign(from) - from) * part
+        }
+        _ => by,
+    };
     let gone = 1.0 - (by.abs() / wide).min(0.7);
     let monitor = monitor.to_owned();
 
@@ -1011,7 +1028,7 @@ fn swipeable(
             match swipe.as_mut() {
                 Some(swipe) if swipe.id == id => swipe.by = point.x - swipe.from,
                 _ => {
-                    SWIPED.store(false, Ordering::Relaxed);
+                    crate::view::claim();
                     *swipe = Some(Swipe {
                         id,
                         from: point.x,
@@ -1027,10 +1044,18 @@ fn swipeable(
                 return;
             }
 
-            SWIPED.store(true, Ordering::Relaxed);
+            *SWIPED.locked() = Some(Instant::now());
 
             if released && by.abs() > wide / 3.0 {
-                run(&monitor, dismissed.clone());
+                *LEAVING.locked() = Some((id, by, Instant::now()));
+
+                let (monitor, dismissed) = (monitor.clone(), dismissed.clone());
+
+                thread::spawn(move || {
+                    thread::sleep(LEAVE);
+                    run(&monitor, dismissed);
+                    *LEAVING.locked() = None;
+                });
             } else {
                 glide::let_go(id, by);
             }
@@ -1137,12 +1162,12 @@ fn card(monitor: &str, card: &Card, ring: Option<usize>, wide: f32) -> Rectangle
             monitor,
             card.press(Part::Silence),
             notifications::silence::covers(&card.toast.app, &card.desktop),
-            ring == Some(card.actions.len() + 1),
+            ring == Some(card.shape().actions + 1),
         ),
         dismiss(
             monitor,
             Press::Dismiss(card.id),
-            ring == Some(card.actions.len() + 2)
+            ring == Some(card.shape().actions + 2)
         ),
     ])
     .gap(TILE_GAP)
@@ -1373,7 +1398,7 @@ fn actions(monitor: &str, card: &Card, ring: Option<usize>, width: f32) -> Row {
                 monitor,
                 label_in("Reply", each - 2.0 * PILL_PADDING),
                 (each, TARGET),
-                false,
+                ring == Some(card.actions.len() + 1),
                 Some(Press::Reply(card.id)),
             )
             .semantics(|| Semantics::new(Role::Button, "reply")),
@@ -1688,7 +1713,11 @@ fn press(cards: &[Entry], shapes: &[Shape], place: Place) -> Press {
 
 // a press from the pointer hides the ring, which is for the keyboard
 fn click(monitor: &str, press: Press) {
-    if SWIPED.swap(false, Ordering::Relaxed) {
+    if SWIPED
+        .locked()
+        .take()
+        .is_some_and(|at| at.elapsed() < SWIPE_CLICK)
+    {
         return;
     }
 

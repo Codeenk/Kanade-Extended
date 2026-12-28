@@ -299,8 +299,6 @@ fn button(
     let roles = theme::island();
     let text_color = if disabled {
         roles.outline
-    } else if active {
-        roles.primary
     } else {
         roles.on_surface
     };
@@ -335,23 +333,14 @@ fn button(
     }
 
     let fill = if active {
-        roles.surface_container_high
+        theme::lit(roles)
     } else if disabled {
-        roles.surface
-    } else {
         roles.surface_container
+    } else {
+        roles.surface_container_high
     };
 
-    let rect = rect.fill(fill);
-    if ring {
-        rect.border_if(true)
-    } else if active {
-        rect.border(1.0, roles.primary)
-    } else if disabled {
-        rect.border(1.0, roles.surface_container)
-    } else {
-        rect.border(1.0, roles.surface_container_high)
-    }
+    rect.fill(fill).border_if(ring)
 }
 
 fn workspace_pill(
@@ -362,11 +351,7 @@ fn workspace_pill(
     press: impl Fn() + 'static,
 ) -> Rectangle {
     let roles = theme::island();
-    let text_color = if active {
-        roles.on_primary
-    } else {
-        roles.on_surface
-    };
+    let text_color = roles.on_surface;
 
     let pill_width = (label.len() as f32 * 8.0 + 24.0).max(36.0);
 
@@ -392,19 +377,12 @@ fn workspace_pill(
         );
 
     let fill = if active {
-        roles.primary
+        theme::lit(roles)
     } else {
-        roles.surface_container
+        roles.surface_container_high
     };
 
-    let rect = rect.fill(fill);
-    if ring {
-        rect.border_if(true)
-    } else if active {
-        rect
-    } else {
-        rect.border(1.0, roles.surface_container_high)
-    }
+    rect.fill(fill).border_if(ring)
 }
 
 pub fn surface(open: bool, visit: u64, held: bool) -> Rectangle {
@@ -541,7 +519,7 @@ pub fn surface(open: bool, visit: u64, held: bool) -> Rectangle {
     let row1 = Row::new(vec![
         Box::new(button(
             node(At::WidthThird),
-            "⅓",
+            "1/3",
             BUTTON_WIDTH,
             is_third,
             false,
@@ -550,7 +528,7 @@ pub fn surface(open: bool, visit: u64, held: bool) -> Rectangle {
         )),
         Box::new(button(
             node(At::WidthHalf),
-            "½",
+            "1/2",
             BUTTON_WIDTH,
             is_half,
             false,
@@ -559,7 +537,7 @@ pub fn surface(open: bool, visit: u64, held: bool) -> Rectangle {
         )),
         Box::new(button(
             node(At::WidthTwoThirds),
-            "⅔",
+            "2/3",
             BUTTON_WIDTH,
             is_two_thirds,
             false,

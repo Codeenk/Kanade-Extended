@@ -65,6 +65,9 @@ fn lit_face(pill: Rectangle) -> Rectangle {
     pill.fill(theme::lit(theme::island()))
 }
 
+// how much of a row's height the fade takes, at most
+const FADE: f32 = 70.0;
+
 /*
  * how much of a list's row shows, as the opacity it is drawn at: whole while it is inside the
  * `room` the list scrolls in, fading as an edge cuts it, so a row never ends half drawn at full
@@ -72,7 +75,10 @@ fn lit_face(pill: Rectangle) -> Rectangle {
  */
 fn edge_fade(top: f32, height: f32, offset: f32, room: f32) -> f32 {
     let shown = (top + height).min(offset + room) - top.max(offset);
-    let part = (shown / height.max(1.0)).clamp(0.0, 1.0);
+    // fading is over the last pixels of a tall row, and one filling the room is whole
+    let whole = height.min(room);
+    let band = whole.min(FADE);
+    let part = ((shown - (whole - band)) / band.max(1.0)).clamp(0.0, 1.0);
 
     if part >= 1.0 { 1.0 } else { part * part * 0.8 }
 }

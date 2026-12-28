@@ -321,7 +321,7 @@ fn list(files: &[Recent], lookup: &Lookup, content: f32) -> Stack {
 
     if most > 0.0 {
         let length = (room() * room() / content).max(TARGET);
-        let at = (room() - length) * offset / most;
+        let at = (room() - length) * (offset / most).clamp(0.0, 1.0);
 
         layers.push(Box::new(
             Rectangle::new()

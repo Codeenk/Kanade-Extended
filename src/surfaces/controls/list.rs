@@ -189,7 +189,7 @@ impl Rows {
 
         if most > 0.0 {
             let length = (LIST * LIST / self.content(count)).max(TARGET);
-            let at = (LIST - length) * offset / most;
+            let at = (LIST - length) * (offset / most).clamp(0.0, 1.0);
 
             layers.push(Box::new(
                 Rectangle::new()

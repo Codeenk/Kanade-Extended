@@ -712,7 +712,7 @@ fn list(monitor: &str, entries: &[Entry], found: &[usize], search: &Search) -> S
 
     if most > 0.0 {
         let length = (room() * room() / content(found.len())).max(TARGET);
-        let at = (room() - length) * offset / most;
+        let at = (room() - length) * (offset / most).clamp(0.0, 1.0);
 
         layers.push(Box::new(
             Rectangle::new()

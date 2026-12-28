@@ -136,7 +136,13 @@ pub fn surface(monitor: &str, open: bool, visit: u64, held: bool, now: Instant) 
                 ),
                 rise(
                     1,
-                    timeline(deck, accent, width, now, ring == Some(&At::Timeline))
+                    timeline(
+                        deck,
+                        theme::island().primary,
+                        width,
+                        now,
+                        ring == Some(&At::Timeline),
+                    )
                 ),
                 rise(2, controls(monitor, deck, accent, width, ring)),
             ])

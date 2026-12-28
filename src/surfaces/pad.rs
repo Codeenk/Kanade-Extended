@@ -34,7 +34,7 @@ const KNOB: f32 = 40.0;
 const NOTE: f32 = 16.0;
 
 pub const PILL: f32 = 32.0;
-const PILL_WIDTH: f32 = 140.0;
+const PILL_WIDTH: f32 = 128.0;
 pub const PILL_GAP: f32 = 8.0;
 
 // the pills sit below where the tiles were, so a double click on a tile never presses one
