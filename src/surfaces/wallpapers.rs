@@ -29,6 +29,7 @@ use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
 use crate::lock;
 use crate::sources::wallpaper::{self, From, Output, Unset};
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, radius};
 use crate::view;
@@ -318,10 +319,10 @@ impl Pick {
     }
 
     // scrolled by the wheel, the selection kept on a row that shows whole
-    fn wheel(mut self, lines: f32, count: usize) -> Pick {
+    fn wheel(mut self, scroll: Option<Scroll>, count: usize) -> Pick {
         let most = most(count);
 
-        self.offset = (self.offset.clamp(0.0, most) + lines * WHEEL).clamp(0.0, most);
+        self.offset = glide::moved("wallpapers", self.offset, most, WHEEL, scroll);
 
         if let Some(selected) = self.selected
             && count > 0
@@ -696,9 +697,10 @@ fn missing(monitor: &str) -> Rectangle {
  * while they do not all fit
  */
 fn tiles(monitor: &str, found: &[PathBuf], current: &[PathBuf], pick: &Pick) -> Stack {
+    let offset = glide::shown("wallpapers", pick.offset);
     let count = found.len();
     let columns = columns();
-    let (first, end) = shown(pick.offset, count);
+    let (first, end) = shown(offset, count);
     let ring = (!pick.shuffle).then_some(pick.selected).flatten();
 
     let rows: Vec<Box<dyn Widget>> = (first..end)
@@ -733,14 +735,19 @@ fn tiles(monitor: &str, found: &[PathBuf], current: &[PathBuf], pick: &Pick) -> 
         .on_scroll({
             let monitor = monitor.to_owned();
 
-            move |Scroll { y, .. }| wheel(&monitor, y)
+            move |scroll| wheel(&monitor, Some(scroll))
+        })
+        .on_scroll_end({
+            let monitor = monitor.to_owned();
+
+            move || wheel(&monitor, None)
         })
         .child(
             Rectangle::new()
                 .width(width())
                 .height(top(end - first) + RING)
                 .align_child(Start, Start)
-                .translate(0.0, RING + top(first) - pick.offset)
+                .translate(0.0, RING + top(first) - offset)
                 .child(Column::new(rows).width(width()).gap(TILE_GAP)),
         );
 
@@ -750,7 +757,7 @@ fn tiles(monitor: &str, found: &[PathBuf], current: &[PathBuf], pick: &Pick) -> 
 
     if most > 0.0 {
         let length = (room() * room() / content(count)).max(TARGET);
-        let at = (room() - length) * pick.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -1057,14 +1064,14 @@ fn from(monitor: &str, x: f32, y: f32) -> Option<From> {
 }
 
 // down scrolls further down the grid
-fn wheel(monitor: &str, lines: f32) {
+fn wheel(monitor: &str, scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
 
     let current = wallpaper::showing_on(&Output::Named(monitor.to_owned()));
     let pick = Pick::read().of(visit);
     let found = found(&pick.query);
 
-    store(pick.bounded(&found, &current).wheel(lines, found.len()));
+    store(pick.bounded(&found, &current).wheel(scroll, found.len()));
 }
 
 #[cfg(test)]

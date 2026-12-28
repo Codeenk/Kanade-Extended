@@ -29,6 +29,7 @@ pub struct Handlers {
     pub click: Option<ClickHandler>,
     pub hover: Option<HoverHandler>,
     pub scroll: Option<ScrollHandler>,
+    pub scroll_end: Option<Rc<dyn Fn()>>,
     pub drag: Option<PointHandler>,
     pub drag_end: Option<DragEndHandler>,
     pub motion: Option<PointHandler>,

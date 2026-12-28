@@ -11,6 +11,7 @@ use std::hash::{Hash, Hasher};
 use std::time::{Instant, SystemTime};
 
 use crate::sources::notifications::{Notification, Notifications, Urgency};
+use crate::surfaces::glide;
 use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
@@ -630,7 +631,7 @@ pub fn surface(monitor: &str, open: bool, visit: u64, held: bool, dnd: bool) -> 
     let daemon = Daemon::read().clone();
 
     let ring = (open && focus.ring.shown).then(|| At::place(focus.ring.at, &shapes));
-    let offset = focus.offset.clamp(0.0, most(&shapes));
+    let offset = glide::shown("notifications", focus.offset.clamp(0.0, most(&shapes)));
 
     let list: Box<dyn Widget> = match daemon {
         Daemon::Conflict(other) => Box::new(state(
@@ -776,6 +777,7 @@ fn list(
     .gap(CARD_GAP);
 
     let scrolled = monitor.to_owned();
+    let ended = monitor.to_owned();
 
     let viewport = Rectangle::new()
         .width(width())
@@ -783,7 +785,8 @@ fn list(
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "cards"))
-        .on_scroll(move |Scroll { y, .. }| wheel(&scrolled, y))
+        .on_scroll(move |scroll| wheel(&scrolled, Some(scroll)))
+        .on_scroll_end(move || wheel(&ended, None))
         .child(
             Rectangle::new()
                 .width(width())
@@ -1425,13 +1428,13 @@ fn run(monitor: &str, press: Press) {
 }
 
 // down scrolls further down the list
-fn wheel(monitor: &str, lines: f32) {
+fn wheel(monitor: &str, scroll: Option<Scroll>) {
     let mut focus = focus(monitor);
 
     let shapes: Vec<Shape> = rows(&focus.open).iter().map(Entry::shape).collect();
     let most = most(&shapes);
 
-    focus.offset = (focus.offset.clamp(0.0, most) + lines * WHEEL).clamp(0.0, most);
+    focus.offset = glide::moved("notifications", focus.offset, most, WHEEL, scroll);
 
     store(focus);
 }

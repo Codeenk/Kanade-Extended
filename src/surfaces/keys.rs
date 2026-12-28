@@ -22,6 +22,7 @@ use crate::icon::Icon;
 use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
 use crate::sources::binds::{self, Bind, Group, Unread};
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, radius};
 use crate::view;
@@ -367,8 +368,8 @@ impl Lookup {
     }
 
     // scrolled by the wheel, the selection kept on a row that shows whole
-    fn wheel(mut self, lines: f32, laid: &Laid) -> Lookup {
-        self.offset = (self.offset + lines * WHEEL).clamp(0.0, laid.most());
+    fn wheel(mut self, scroll: Option<Scroll>, laid: &Laid) -> Lookup {
+        self.offset = glide::moved("keys", self.offset, laid.most(), WHEEL, scroll);
 
         if let Some((first, last)) = laid.whole(self.offset) {
             self.selected = self.selected.clamp(first, last);
@@ -423,8 +424,9 @@ pub fn surface(_monitor: &str, visit: u64) -> Rectangle {
  * says where while they do not all fit
  */
 fn list(laid: &Laid, lookup: &Lookup) -> Stack {
+    let offset = glide::shown("keys", lookup.offset);
     let ring = laid.rings.get(lookup.selected).copied();
-    let (from, to) = (lookup.offset, lookup.offset + room());
+    let (from, to) = (offset, offset + room());
 
     let shown: Vec<Box<dyn Widget>> = laid
         .items
@@ -432,12 +434,12 @@ fn list(laid: &Laid, lookup: &Lookup) -> Stack {
         .enumerate()
         .filter(|(_, (_, top, height))| top + height > from && *top < to)
         .map(|(at, (item, top, height))| {
-            let shown = super::edge_fade(*top, *height, lookup.offset, room());
+            let shown = super::edge_fade(*top, *height, offset, room());
 
             Box::new(
                 row(item, *height, ring == Some(at))
                     .opacity(shown)
-                    .translate(0.0, top - lookup.offset),
+                    .translate(0.0, top - offset),
             ) as Box<dyn Widget>
         })
         .collect();
@@ -450,7 +452,8 @@ fn list(laid: &Laid, lookup: &Lookup) -> Stack {
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "binds"))
-        .on_scroll(|Scroll { y, .. }| wheel(y))
+        .on_scroll(|scroll| wheel(Some(scroll)))
+        .on_scroll_end(|| wheel(None))
         .child(Stack::new(shown).width(width()).height(listed));
 
     let mut layers = children![viewport];
@@ -459,7 +462,7 @@ fn list(laid: &Laid, lookup: &Lookup) -> Stack {
 
     if most > 0.0 {
         let length = (room() * room() / laid.content).max(TARGET);
-        let at = (room() - length) * lookup.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -687,11 +690,11 @@ pub fn key(monitor: &str, key: Key) -> bool {
 }
 
 // down scrolls further down the list
-fn wheel(lines: f32) {
+fn wheel(scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
 
     let lookup = Lookup::read().of(visit);
     let laid = laid(&lookup.query);
 
-    store(lookup.bounded(&laid).wheel(lines, &laid));
+    store(lookup.bounded(&laid).wheel(scroll, &laid));
 }

@@ -66,6 +66,13 @@ impl Rectangle {
         self
     }
 
+    // a finger left the touchpad after scrolling here, so what it moved can glide on
+    pub fn on_scroll_end(mut self, handler: impl Fn() + 'static) -> Self {
+        self.handlers.scroll_end = Some(Rc::new(handler));
+
+        self
+    }
+
     /*
      * runs on a left press and on every move until the release,
      * even after the pointer leaves the rectangle
@@ -329,7 +336,11 @@ mod tests {
         pointer.set_targets(targets);
         pointer.move_to(10.0, 10.0);
         pointer.report_motion();
-        pointer.scroll(Scroll { x: 0.0, y: 1.0 });
+        pointer.scroll(Scroll {
+            x: 0.0,
+            y: 1.0,
+            finger: false,
+        });
         pointer.press();
         pointer.release(Button::Left);
 

@@ -38,6 +38,7 @@ use crate::sources::network::Connectivity;
 use crate::sources::niri::{self, Acted};
 use crate::sources::system::Radio;
 use crate::sources::{self, clipboard, live, recording};
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, radius};
 use crate::{modules, view};
@@ -555,17 +556,18 @@ impl Search {
     }
 
     // the rows scrolled by the wheel, the ring left where it is
-    fn scrolled_offers(mut self, lines: f32) -> Search {
-        self.panel_offset = (self.panel_offset + lines * WHEEL).clamp(0.0, self.panel_most());
+    fn scrolled_offers(mut self, scroll: Option<Scroll>) -> Search {
+        let most = self.panel_most();
+        self.panel_offset = glide::moved("launcher-panel", self.panel_offset, most, WHEEL, scroll);
 
         self
     }
 
     // scrolled by the wheel, the selection kept on a row that shows whole
-    fn wheel(mut self, lines: f32, layout: &Layout) -> Search {
+    fn wheel(mut self, scroll: Option<Scroll>, layout: &Layout) -> Search {
         let most = layout.most();
 
-        self.offset = (self.offset.clamp(0.0, most) + lines * WHEEL).clamp(0.0, most);
+        self.offset = glide::moved("launcher", self.offset, most, WHEEL, scroll);
 
         let (first, last) = layout.whole(self.offset);
         self.selected = self.selected.clamp(first, last);
@@ -1673,7 +1675,8 @@ fn state(title: &str, detail: &str) -> Rectangle {
  * settings file refused was not kept
  */
 fn panel_view(monitor: &str, search: &Search, panel: &Panel) -> Stack {
-    let end = search.panel_offset + search.panel_room();
+    let panel_offset = glide::shown("launcher-panel", search.panel_offset);
+    let end = panel_offset + search.panel_room();
 
     let shown: Vec<Box<dyn Widget>> = panel
         .offers
@@ -1682,12 +1685,12 @@ fn panel_view(monitor: &str, search: &Search, panel: &Panel) -> Stack {
         .filter_map(|(at, offer)| {
             let top = at as f32 * (OFFER + ROW_GAP);
 
-            (top + OFFER > search.panel_offset && top < end).then(|| {
+            (top + OFFER > panel_offset && top < end).then(|| {
                 let chosen = at == search.chosen;
 
                 Box::new(
                     offer_row(monitor, search.visit, offer, chosen)
-                        .translate(0.0, top - search.panel_offset),
+                        .translate(0.0, top - panel_offset),
                 ) as Box<dyn Widget>
             })
         })
@@ -1699,7 +1702,8 @@ fn panel_view(monitor: &str, search: &Search, panel: &Panel) -> Stack {
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::Menu, "actions"))
-        .on_scroll(|Scroll { y, .. }| wheel_panel(y))
+        .on_scroll(|scroll| wheel_panel(Some(scroll)))
+        .on_scroll_end(|| wheel_panel(None))
         .child(
             Stack::new(shown)
                 .width(width())
@@ -1712,7 +1716,7 @@ fn panel_view(monitor: &str, search: &Search, panel: &Panel) -> Stack {
 
     if most > 0.0 {
         let length = (search.panel_room() * search.panel_room() / search.offers()).max(TARGET);
-        let at = (search.panel_room() - length) * search.panel_offset / most;
+        let at = (search.panel_room() - length) * panel_offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -1813,15 +1817,16 @@ fn offer_row(monitor: &str, visit: u64, offer: &Offer, chosen: bool) -> Rectangl
  * do not all fit. A heading is drawn where it stands, so the answers under it keep their place
  */
 fn list(monitor: &str, found: &Found, layout: &Layout, search: &Search) -> Stack {
-    let end = search.offset + room();
+    let offset = glide::shown("launcher", search.offset);
+    let end = offset + room();
 
     let shown: Vec<Box<dyn Widget>> = layout
         .rows
         .iter()
-        .filter(|(_, top, height)| top + height > search.offset && *top < end)
+        .filter(|(_, top, height)| top + height > offset && *top < end)
         .map(|(line, top, height)| {
-            let at = top - search.offset;
-            let shown = super::edge_fade(*top, *height, search.offset, room());
+            let at = top - offset;
+            let shown = super::edge_fade(*top, *height, offset, room());
 
             match line {
                 Line::Heading(title) => {
@@ -1848,7 +1853,8 @@ fn list(monitor: &str, found: &Found, layout: &Layout, search: &Search) -> Stack
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "results"))
-        .on_scroll(|Scroll { y, .. }| wheel(y))
+        .on_scroll(|scroll| wheel(Some(scroll)))
+        .on_scroll_end(|| wheel(None))
         .child(Stack::new(shown).width(width()).height(layout.listed()));
 
     let mut layers = children![viewport];
@@ -1857,7 +1863,7 @@ fn list(monitor: &str, found: &Found, layout: &Layout, search: &Search) -> Stack
 
     if most > 0.0 {
         let length = (room() * room() / layout.content).max(TARGET);
-        let at = (room() - length) * search.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -2184,7 +2190,7 @@ fn act_on(monitor: &str, visit: u64, act: Act) {
 }
 
 // the actions' rows scrolled by the wheel
-fn wheel_panel(lines: f32) {
+fn wheel_panel(scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
     let search = Search::read().of(visit);
 
@@ -2192,7 +2198,7 @@ fn wheel_panel(lines: f32) {
         return;
     }
 
-    store(search.scrolled_offers(lines));
+    store(search.scrolled_offers(scroll));
 }
 
 // what a row of the actions asked for
@@ -2631,7 +2637,7 @@ fn pressed(monitor: &str, visit: u64, action: Action, done: Result<(), String>) 
 }
 
 // down scrolls further down the list, or the actions' rows while they show
-fn wheel(lines: f32) {
+fn wheel(scroll: Option<Scroll>) {
     let (visit, rec) = {
         let island = IslandService::read();
 
@@ -2641,7 +2647,7 @@ fn wheel(lines: f32) {
     let search = Search::read().of(visit);
 
     if search.panel.is_some() {
-        store(search.scrolled_offers(lines));
+        store(search.scrolled_offers(scroll));
         return;
     }
 
@@ -2649,7 +2655,7 @@ fn wheel(lines: f32) {
     let found = found(visit, apps.list(), &search.query, rec, apps.found());
     let layout = found.layout();
 
-    store(search.bounded(&layout).wheel(lines, &layout));
+    store(search.bounded(&layout).wheel(scroll, &layout));
 }
 
 #[cfg(test)]

@@ -27,6 +27,7 @@ use crate::island::geometry;
 use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
 use crate::sources::clipboard::{self, Clipboard, Content, Entry, PIN_BYTES, PINS, preview};
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, DISABLED, radius};
 use crate::view;
@@ -250,10 +251,10 @@ impl Search {
     }
 
     // scrolled by the wheel, the selection kept on a row that shows whole
-    fn wheel(mut self, lines: f32, count: usize) -> Search {
+    fn wheel(mut self, scroll: Option<Scroll>, count: usize) -> Search {
         let most = most(count);
 
-        self.offset = (self.offset.clamp(0.0, most) + lines * WHEEL).clamp(0.0, most);
+        self.offset = glide::moved("clipboard", self.offset, most, WHEEL, scroll);
 
         let (first, last) = whole(self.offset, count);
         self.selected = self.selected.clamp(first, last);
@@ -666,7 +667,8 @@ fn state(title: &str, detail: &str) -> Rectangle {
  * do not all fit
  */
 fn list(monitor: &str, entries: &[Entry], found: &[usize], search: &Search) -> Stack {
-    let (first, end) = shown(search.offset, found.len());
+    let offset = glide::shown("clipboard", search.offset);
+    let (first, end) = shown(offset, found.len());
     let rows = &found[first..end];
 
     // only the rows any part of shows get a preview written
@@ -693,13 +695,14 @@ fn list(monitor: &str, entries: &[Entry], found: &[usize], search: &Search) -> S
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "entries"))
-        .on_scroll(|Scroll { y, .. }| wheel(y))
+        .on_scroll(|scroll| wheel(Some(scroll)))
+        .on_scroll_end(|| wheel(None))
         .child(
             Rectangle::new()
                 .width(width())
                 .height(content(end - first))
                 .align_child(Start, Start)
-                .translate(0.0, top(first) - search.offset)
+                .translate(0.0, top(first) - offset)
                 .child(column),
         );
 
@@ -709,7 +712,7 @@ fn list(monitor: &str, entries: &[Entry], found: &[usize], search: &Search) -> S
 
     if most > 0.0 {
         let length = (room() * room() / content(found.len())).max(TARGET);
-        let at = (room() - length) * search.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -1086,7 +1089,7 @@ fn copied(monitor: &str, visit: u64, done: bool) {
 }
 
 // down scrolls further down the list
-fn wheel(lines: f32) {
+fn wheel(scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
 
     let search = Search::read().of(visit);
@@ -1101,7 +1104,7 @@ fn wheel(lines: f32) {
         )
     };
 
-    store(search.bounded(count, any).wheel(lines, count));
+    store(search.bounded(count, any).wheel(scroll, count));
 }
 
 #[cfg(test)]

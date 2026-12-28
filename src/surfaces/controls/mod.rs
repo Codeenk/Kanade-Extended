@@ -22,6 +22,7 @@ use crate::sources::brightness::Brightness;
 use crate::sources::media::{self, Control};
 use crate::sources::playback::Playback;
 use crate::sources::pulse::Audio;
+use crate::surfaces::glide;
 use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
@@ -847,13 +848,7 @@ fn wifi(connectivity: &Connectivity) -> Switch {
         _ => String::from("Not connected"),
     };
 
-    radio(
-        Icon::Wifi,
-        "Wi-Fi",
-        connectivity.wifi,
-        joined,
-        Press::Wifi,
-    )
+    radio(Icon::Wifi, "Wi-Fi", connectivity.wifi, joined, Press::Wifi)
 }
 
 // the connected device by name, or the first and how many more
@@ -875,13 +870,9 @@ fn bluetooth(adapter: &Adapter) -> Switch {
 
     let path = adapter.path.clone();
 
-    radio(
-        Icon::Bluetooth,
-        "Bluetooth",
-        adapter.radio,
-        status,
-        |on| Press::Bluetooth { adapter: path, on },
-    )
+    radio(Icon::Bluetooth, "Bluetooth", adapter.radio, status, |on| {
+        Press::Bluetooth { adapter: path, on }
+    })
 }
 
 // `status` says what an On radio is on; `press` asks for it on or off
@@ -1662,11 +1653,23 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         let content_h = count as f32 * NOTIF_ROW_H + count.saturating_sub(1) as f32 * NOTIF_ROW_GAP;
         let viewport_h = content_h.min(NOTIF_LIST_MAX);
         let most = (content_h - viewport_h).max(0.0);
-        let clamped_offset = notif_offset.clamp(0.0, most);
+        let clamped_offset = glide::shown("recent", notif_offset.clamp(0.0, most));
 
         let rows: Vec<Box<dyn Widget>> = items
             .iter()
-            .map(|n| Box::new(notif_row(n, now_sys)) as Box<dyn Widget>)
+            .enumerate()
+            .map(|(index, n)| {
+                let top = index as f32 * (NOTIF_ROW_H + NOTIF_ROW_GAP);
+                let fade = super::edge_fade(top, NOTIF_ROW_H, clamped_offset, viewport_h);
+
+                Box::new(
+                    Rectangle::new()
+                        .width(WIDTH)
+                        .height(NOTIF_ROW_H)
+                        .opacity(fade)
+                        .child(notif_row(n, now_sys)),
+                ) as Box<dyn Widget>
+            })
             .collect();
 
         let viewport = Rectangle::new()
@@ -1674,7 +1677,8 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
             .height(viewport_h)
             .clip()
             .align_child(Start, Start)
-            .on_scroll(move |Scroll { y, .. }| scroll_notifs(y, most))
+            .on_scroll(move |scroll| scroll_notifs(Some(scroll), most))
+            .on_scroll_end(move || scroll_notifs(None, most))
             .child(
                 Rectangle::new()
                     .width(WIDTH)
@@ -1687,7 +1691,7 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         let mut layers = children![viewport];
         if most > 0.0 {
             let bar_len = (viewport_h * viewport_h / content_h).max(24.0);
-            let bar_y = (viewport_h - bar_len) * clamped_offset / most;
+            let bar_y = (viewport_h - bar_len) * (clamped_offset / most).clamp(0.0, 1.0);
             layers.push(Box::new(
                 Rectangle::new()
                     .width(3.0)
@@ -1848,11 +1852,10 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         )
 }
 
-fn scroll_notifs(lines: f32, most: f32) {
+fn scroll_notifs(scroll: Option<Scroll>, most: f32) {
     let visit = IslandService::read().visit();
     let mut focus = Focus::read().of(visit, false).hidden();
-    focus.notif_offset =
-        (focus.notif_offset.clamp(0.0, most) + lines * NOTIF_WHEEL).clamp(0.0, most);
+    focus.notif_offset = glide::moved("recent", focus.notif_offset, most, NOTIF_WHEEL, scroll);
     set(focus);
 }
 
@@ -1984,7 +1987,7 @@ fn hide() -> u64 {
  * a listing sub-surface's rows scrolled by `pixels`, down further down, from where they show. The
  * ring hides, since the pointer is what moves now and the ring would hold the list on its row
  */
-fn scroll(pixels: f32) {
+fn scroll(moved: Option<Scroll>) {
     let visit = IslandService::read().visit();
     let focus = Focus::read().of(visit, false);
     let grid = targets(&focus);
@@ -1993,7 +1996,7 @@ fn scroll(pixels: f32) {
     let most = list::ROOMY.most(grid.len().saturating_sub(1));
 
     focus = focus.hidden();
-    focus.offset = (focus.offset + pixels).clamp(0.0, most);
+    focus.offset = glide::moved("controls", focus.offset, most, list::WHEEL, moved);
 
     set(focus);
 }

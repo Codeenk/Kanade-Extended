@@ -240,6 +240,7 @@ impl WaylandState {
         let scrolled = pointer.scroll(Scroll {
             x: 0.0,
             y: lines as f32,
+            finger: false,
         });
 
         restore(pointer, (ox, oy, inside));

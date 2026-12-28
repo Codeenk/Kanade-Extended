@@ -23,6 +23,7 @@ use crate::icon::Icon;
 use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
 use crate::sources::shelf::{self, Recent, Shelf};
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, radius};
 use crate::view;
@@ -154,8 +155,8 @@ impl Lookup {
     }
 
     // scrolled by the wheel, the selection kept on a row that shows whole
-    fn wheel(mut self, lines: f32, count: usize, content: f32) -> Lookup {
-        self.offset = (self.offset + lines * WHEEL).clamp(0.0, most(content));
+    fn wheel(mut self, scroll: Option<Scroll>, count: usize, content: f32) -> Lookup {
+        self.offset = glide::moved("files", self.offset, most(content), WHEEL, scroll);
 
         let (first, last) = whole(self.offset, count);
         self.selected = self.selected.clamp(first, last);
@@ -287,19 +288,20 @@ pub fn surface(_monitor: &str, visit: u64) -> Rectangle {
  * do not all fit
  */
 fn list(files: &[Recent], lookup: &Lookup, content: f32) -> Stack {
-    let (first, end) = shown(lookup.offset, files.len());
+    let offset = glide::shown("files", lookup.offset);
+    let (first, end) = shown(offset, files.len());
     let listed = content.min(room());
 
     let rows: Vec<Box<dyn Widget>> = files[first..end]
         .iter()
         .zip(first..)
         .map(|(file, at)| {
-            let fade = super::edge_fade(top(at), ROW, lookup.offset, room());
+            let fade = super::edge_fade(top(at), ROW, offset, room());
 
             Box::new(
                 row(file, at == lookup.selected, lookup.visit)
                     .opacity(fade)
-                    .translate(0.0, top(at) - lookup.offset),
+                    .translate(0.0, top(at) - offset),
             ) as Box<dyn Widget>
         })
         .collect();
@@ -310,7 +312,8 @@ fn list(files: &[Recent], lookup: &Lookup, content: f32) -> Stack {
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "files"))
-        .on_scroll(|Scroll { y, .. }| wheel(y))
+        .on_scroll(|scroll| wheel(Some(scroll)))
+        .on_scroll_end(|| wheel(None))
         .child(Stack::new(rows).width(width()).height(listed));
 
     let mut layers = children![viewport];
@@ -318,7 +321,7 @@ fn list(files: &[Recent], lookup: &Lookup, content: f32) -> Stack {
 
     if most > 0.0 {
         let length = (room() * room() / content).max(TARGET);
-        let at = (room() - length) * lookup.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -447,13 +450,13 @@ fn footer(lookup: &Lookup, found: usize, all: usize) -> Row {
 }
 
 // down scrolls further down the list
-fn wheel(lines: f32) {
+fn wheel(scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
     let lookup = Lookup::read().of(visit);
     let count = found(&Shelf::read().files, &lookup.query).len();
     let content = content(count);
 
-    store(lookup.bounded(count, content).wheel(lines, count, content));
+    store(lookup.bounded(count, content).wheel(scroll, count, content));
 }
 
 /*

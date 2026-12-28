@@ -15,6 +15,7 @@ use crate::icon::Icon;
 use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
 use crate::sources::screen_time::{Row as App, ScreenTime};
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, radius};
 use crate::view;
@@ -97,8 +98,8 @@ impl Lookup {
         Some(self)
     }
 
-    fn wheel(mut self, lines: f32, count: usize, content: f32) -> Lookup {
-        self.offset = (self.offset + lines * WHEEL).clamp(0.0, most(content));
+    fn wheel(mut self, scroll: Option<Scroll>, count: usize, content: f32) -> Lookup {
+        self.offset = glide::moved("screen-time", self.offset, most(content), WHEEL, scroll);
 
         if count > 0 {
             let first = (self.offset / (ROW + ITEM_GAP)).floor() as usize;
@@ -180,7 +181,7 @@ pub fn key(monitor: &str, key: Key) -> bool {
     true
 }
 
-fn wheel(lines: f32) {
+fn wheel(scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
     let count = shown(&ScreenTime::read(), clock::unix_seconds()).len();
     let content = content(count);
@@ -189,7 +190,7 @@ fn wheel(lines: f32) {
         Lookup::read()
             .of(visit)
             .bounded(count, content)
-            .wheel(lines, count, content),
+            .wheel(scroll, count, content),
     );
 }
 
@@ -267,6 +268,7 @@ fn footer(count: usize) -> Rectangle {
 }
 
 fn list(rows: &[App], lookup: &Lookup) -> Stack {
+    let offset = glide::shown("screen-time", lookup.offset);
     if rows.is_empty() {
         return Stack::new(children![
             Rectangle::new()
@@ -282,20 +284,20 @@ fn list(rows: &[App], lookup: &Lookup) -> Stack {
     }
 
     let content = content(rows.len());
-    let from = lookup.offset;
-    let to = lookup.offset + room();
+    let from = offset;
+    let to = offset + room();
     let shown: Vec<Box<dyn Widget>> = rows
         .iter()
         .enumerate()
         .map(|(at, row)| (at, row, at as f32 * (ROW + ITEM_GAP)))
         .filter(|(_, _, top)| top + ROW > from && *top < to)
         .map(|(at, row, top)| {
-            let fade = super::edge_fade(top, ROW, lookup.offset, room());
+            let fade = super::edge_fade(top, ROW, offset, room());
 
             Box::new(
                 line(row, at == lookup.selected)
                     .opacity(fade)
-                    .translate(0.0, top - lookup.offset),
+                    .translate(0.0, top - offset),
             ) as Box<dyn Widget>
         })
         .collect();
@@ -307,7 +309,8 @@ fn list(rows: &[App], lookup: &Lookup) -> Stack {
         .clip()
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::List, "apps"))
-        .on_scroll(|Scroll { y, .. }| wheel(y))
+        .on_scroll(|scroll| wheel(Some(scroll)))
+        .on_scroll_end(|| wheel(None))
         .child(Stack::new(shown).width(width()).height(listed));
 
     let mut layers = children![viewport];
@@ -315,7 +318,7 @@ fn list(rows: &[App], lookup: &Lookup) -> Stack {
 
     if most > 0.0 {
         let length = (room() * room() / content).max(TARGET);
-        let at = (room() - length) * lookup.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()

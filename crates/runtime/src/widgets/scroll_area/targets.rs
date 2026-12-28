@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use crate::Scroll;
 use crate::graphics::Area;
-use crate::input::{Handlers, Target, clip, nest};
+use crate::input::{Handlers, PIXELS_PER_LINE, Target, clip, nest};
 use crate::ui::{self, Role, Semantics};
 
 use super::{ScrollArea, offsets};
@@ -14,7 +14,13 @@ pub fn collect_targets(scroll_area: &ScrollArea, area: Area, targets: &mut Vec<T
 
     let on_scroll = move |scroll: Scroll| {
         let current = offsets::get(id).clamp(0.0, farthest);
-        let moved = scroll.y * wheel;
+        // a finger moves the content as far as it moves
+        let moved = scroll.y
+            * if scroll.finger {
+                PIXELS_PER_LINE
+            } else {
+                wheel
+            };
 
         let offset = (current + moved).clamp(0.0, farthest);
 

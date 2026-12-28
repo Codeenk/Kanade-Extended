@@ -129,6 +129,9 @@ pub struct Scroll {
 
     // positive scrolls down
     pub y: f32,
+
+    // from a finger on a touchpad, which moves things as far as it moves and can flick them
+    pub finger: bool,
 }
 
 // the pointer's look while it is over a widget

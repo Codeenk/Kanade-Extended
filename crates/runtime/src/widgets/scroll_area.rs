@@ -152,10 +152,18 @@ mod tests {
 
         assert_eq!(offsets::get("test_default_wheel"), 0.0);
 
-        scroll_handler(Scroll { x: 0.0, y: 1.0 });
+        scroll_handler(Scroll {
+            x: 0.0,
+            y: 1.0,
+            finger: false,
+        });
         assert_eq!(offsets::get("test_default_wheel"), DEFAULT_WHEEL);
 
-        scroll_handler(Scroll { x: 0.0, y: 1.0 });
+        scroll_handler(Scroll {
+            x: 0.0,
+            y: 1.0,
+            finger: false,
+        });
         assert_eq!(offsets::get("test_default_wheel"), DEFAULT_WHEEL * 2.0);
     }
 
@@ -172,10 +180,18 @@ mod tests {
 
         assert_eq!(offsets::get("test_custom_wheel"), 0.0);
 
-        scroll_handler(Scroll { x: 0.0, y: 1.0 });
+        scroll_handler(Scroll {
+            x: 0.0,
+            y: 1.0,
+            finger: false,
+        });
         assert_eq!(offsets::get("test_custom_wheel"), step);
 
-        scroll_handler(Scroll { x: 0.0, y: 2.0 });
+        scroll_handler(Scroll {
+            x: 0.0,
+            y: 2.0,
+            finger: false,
+        });
         assert_eq!(offsets::get("test_custom_wheel"), step * 3.0);
     }
 }

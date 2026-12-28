@@ -2,7 +2,10 @@ use smithay_client_toolkit::seat::pointer::{
     AxisScroll, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, CursorIcon, PointerEvent, PointerEventKind,
     PointerHandler,
 };
-use wayland_client::{Connection, QueueHandle, protocol::wl_pointer::WlPointer};
+use wayland_client::{
+    Connection, QueueHandle,
+    protocol::wl_pointer::{AxisSource, WlPointer},
+};
 
 use crate::input::PIXELS_PER_LINE;
 use crate::ui_scale;
@@ -105,8 +108,25 @@ impl WaylandState {
             PointerEventKind::Axis {
                 horizontal,
                 vertical,
+                source,
                 ..
-            } => pointer.scroll(to_scroll(horizontal, vertical)),
+            } => {
+                let scroll = Scroll {
+                    finger: *source == Some(AxisSource::Finger),
+                    ..to_scroll(horizontal, vertical)
+                };
+                let mut handled = false;
+
+                if scroll.x != 0.0 || scroll.y != 0.0 {
+                    handled = pointer.scroll(scroll);
+                }
+
+                if vertical.stop {
+                    handled |= pointer.scroll_end();
+                }
+
+                handled
+            }
         }
     }
 
@@ -150,6 +170,7 @@ fn to_scroll(horizontal: &AxisScroll, vertical: &AxisScroll) -> Scroll {
     Scroll {
         x: lines(horizontal),
         y: lines(vertical),
+        finger: false,
     }
 }
 

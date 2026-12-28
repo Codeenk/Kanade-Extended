@@ -387,6 +387,21 @@ impl Pointer {
         true
     }
 
+    // a finger left the touchpad, told to what the scroll went to; returns whether a handler ran
+    pub fn scroll_end(&self) -> bool {
+        let Some(topmost) = self.find_topmost(|target| target.handlers.scroll.is_some()) else {
+            return false;
+        };
+
+        let Some(handler) = &self.targets[topmost].handlers.scroll_end else {
+            return false;
+        };
+
+        handler();
+
+        true
+    }
+
     // drop
 
     // whether files let go at this spot would be taken; the offer's position is in window space

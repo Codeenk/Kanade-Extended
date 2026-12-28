@@ -13,6 +13,7 @@ use super::focus::{Act, At};
 use crate::icon::Icon;
 use crate::island::geometry;
 use crate::sources::system::Radio;
+use crate::surfaces::glide;
 use crate::surfaces::{Outline, RING};
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, DISABLED, radius};
@@ -56,7 +57,7 @@ const PILL: f32 = 32.0;
 const PILL_PADDING: f32 = 14.0;
 
 // pixels per wheel line
-const WHEEL: f32 = 40.0;
+pub const WHEEL: f32 = 40.0;
 
 // how tall a row is, how far apart they stand and how wide the list is, in a list `LIST` tall
 #[derive(Debug, Clone, Copy)]
@@ -134,20 +135,34 @@ impl Rows {
      * shows; a thumb in the inset says where while they do not all fit. The wheel scrolls them
      */
     pub fn list(self, count: usize, offset: f32, row: impl Fn(usize) -> Box<dyn Widget>) -> Stack {
-        self.scrolling(count, offset, super::scroll, row)
+        self.scrolling("controls", count, offset, super::scroll, row)
     }
 
-    // `list`, the wheel scrolling them by `scroll`, in pixels, down further down
+    // `list` by the name `key`, a wheel or a finger scrolling it through `scroll`
     pub fn scrolling(
         self,
+        key: &'static str,
         count: usize,
         offset: f32,
-        scroll: fn(f32),
+        scroll: fn(Option<Scroll>),
         row: impl Fn(usize) -> Box<dyn Widget>,
     ) -> Stack {
+        let offset = glide::shown(key, offset);
         let (first, end) = self.shown(offset, count);
 
-        let column = Column::new((first..end).map(row).collect())
+        let faded = |index: usize| {
+            let fade = super::super::edge_fade(self.top(index), self.row, offset, LIST);
+
+            Box::new(
+                Rectangle::new()
+                    .width(self.width)
+                    .height(self.row)
+                    .opacity(fade)
+                    .child(row(index)),
+            ) as Box<dyn Widget>
+        };
+
+        let column = Column::new((first..end).map(faded).collect())
             .width(self.width)
             .gap(self.gap);
 
@@ -157,7 +172,8 @@ impl Rows {
             .clip()
             .align_child(Start, Start)
             .semantics(|| Semantics::new(Role::List, "list"))
-            .on_scroll(move |Scroll { y, .. }| scroll(y * WHEEL))
+            .on_scroll(move |moved| scroll(Some(moved)))
+            .on_scroll_end(move || scroll(None))
             .child(
                 Rectangle::new()
                     .width(self.width)

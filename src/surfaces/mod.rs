@@ -18,6 +18,7 @@ pub mod confirm;
 pub mod controls;
 pub mod emoji;
 pub mod files;
+mod glide;
 mod grid;
 pub mod keys;
 pub mod launcher;

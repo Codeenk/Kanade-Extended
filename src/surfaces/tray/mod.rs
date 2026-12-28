@@ -23,6 +23,7 @@ use crate::island::service::IslandService;
 use crate::sources::icons;
 use crate::sources::tray::menu::{self, Entry, Menu, Toggle};
 use crate::sources::tray::{self, Item, Orientation, Press, Status, Tray};
+use crate::surfaces::glide;
 use crate::theme::space::INSET;
 use crate::theme::{self, DISABLED, radius};
 use crate::view;
@@ -123,7 +124,7 @@ fn slot(monitor: &str, item: &Item) -> Rectangle {
                 Button::Right => tray::context_menu(item, 0, 0),
             }
         })
-        .on_scroll(move |Scroll { x, y }| {
+        .on_scroll(move |Scroll { x, y, .. }| {
             // a wheel down is a negative delta, as for a mouse wheel's notch
             if y != 0.0 {
                 tray::scroll(
@@ -299,7 +300,7 @@ fn listing(items: &[Item], focus: &Focus, ring: Option<&At>) -> Column {
         let ring = ring.cloned();
 
         Box::new(
-            ROOMY.scrolling(items.len(), focus.offset, scroll, move |index| {
+            ROOMY.scrolling("tray", items.len(), focus.offset, scroll, move |index| {
                 Box::new(item_row(&items[index], ring.as_ref()))
             }),
         )
@@ -403,7 +404,7 @@ fn menu_listing(
             let ring = ring.cloned();
 
             Box::new(
-                COMPACT.scrolling(entries.len(), focus.offset, scroll, move |index| {
+                COMPACT.scrolling("tray", entries.len(), focus.offset, scroll, move |index| {
                     let (entry, ruled) = &entries[index];
 
                     Box::new(entry_row(entry, *ruled, ring.as_ref()))
@@ -699,7 +700,7 @@ fn rows_of(focus: &Focus) -> list::Rows {
 }
 
 // the rows scrolled by `pixels`, down further down; the ring hides, the pointer moving now
-fn scroll(pixels: f32) {
+fn scroll(moved: Option<Scroll>) {
     let visit = IslandService::read().visit();
     let items = items();
     let menu = Menu::read().clone();
@@ -708,7 +709,7 @@ fn scroll(pixels: f32) {
     let mut focus = settled(focus, &grid).hidden();
 
     let most = rows_of(&focus).most(grid.len().saturating_sub(focus.header()));
-    focus.offset = (focus.offset + pixels).clamp(0.0, most);
+    focus.offset = glide::moved("tray", focus.offset, most, list::WHEEL, moved);
 
     store(focus);
 }

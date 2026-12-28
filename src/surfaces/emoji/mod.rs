@@ -25,6 +25,7 @@ use crate::icon::Icon;
 use crate::island::presentation::{Presentation, Surface};
 use crate::island::service::IslandService;
 use crate::sources::clipboard;
+use crate::surfaces::glide;
 use crate::theme::space::{INSET, TARGET};
 use crate::theme::{self, radius};
 use crate::view;
@@ -201,10 +202,10 @@ impl Search {
     }
 
     // scrolled by the wheel, the ring kept on a row that shows whole
-    fn wheel(mut self, lines: f32, grid: &Grid, targets: &[Vec<(At, f32)>]) -> Search {
+    fn wheel(mut self, scroll: Option<Scroll>, grid: &Grid, targets: &[Vec<(At, f32)>]) -> Search {
         let most = most(grid);
 
-        self.offset = (self.offset.clamp(0.0, most) + lines * WHEEL).clamp(0.0, most);
+        self.offset = glide::moved("emoji", self.offset, most, WHEEL, scroll);
 
         if let Some(at) = self.ring.at
             && let Some(place) = grid::find(targets, &at)
@@ -546,15 +547,16 @@ fn list(
     grid: &Grid,
     targets: &[Vec<(At, f32)>],
 ) -> Stack {
+    let offset = glide::shown("emoji", search.offset);
     let ring = search.ring.on(targets, 0);
-    let end = search.offset + room();
+    let end = offset + room();
 
     let shown: Vec<Box<dyn Widget>> = grid
         .lines
         .iter()
-        .filter(|line| line.top + line.height > search.offset && line.top < end)
+        .filter(|line| line.top + line.height > offset && line.top < end)
         .map(|line| {
-            let at = line.top - search.offset;
+            let at = line.top - offset;
 
             match line.kind {
                 Kind::Title(title) => {
@@ -602,7 +604,12 @@ fn list(
         .on_scroll({
             let monitor = monitor.to_owned();
 
-            move |Scroll { y, .. }| wheel(&monitor, y)
+            move |scroll| wheel(&monitor, Some(scroll))
+        })
+        .on_scroll_end({
+            let monitor = monitor.to_owned();
+
+            move || wheel(&monitor, None)
         })
         .child(Stack::new(shown).width(width()).height(listed));
 
@@ -612,7 +619,7 @@ fn list(
 
     if most > 0.0 {
         let length = (room() * room() / grid.content).max(TARGET);
-        let at = (room() - length) * search.offset / most;
+        let at = (room() - length) * offset / most;
 
         layers.push(Box::new(
             Rectangle::new()
@@ -870,7 +877,7 @@ fn copied(monitor: &str, visit: u64, emoji: &'static str, done: bool) {
 }
 
 // down scrolls further down the grid
-fn wheel(_monitor: &str, lines: f32) {
+fn wheel(_monitor: &str, scroll: Option<Scroll>) {
     let visit = IslandService::read().visit();
     let search = Search::read().of(visit);
 
@@ -882,7 +889,7 @@ fn wheel(_monitor: &str, lines: f32) {
     store(
         search
             .bounded(targets.len(), &grid)
-            .wheel(lines, &grid, &targets),
+            .wheel(scroll, &grid, &targets),
     );
 }
 
