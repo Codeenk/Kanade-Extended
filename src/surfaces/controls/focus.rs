@@ -197,7 +197,11 @@ fn grid(
 
             header.push((At::Edit, 0.99));
             grid.push(header);
-            grid.extend(rows);
+
+            // the radios, then the media block beside its sliders, then the quick toggles
+            let mut rows = rows.into_iter();
+            grid.extend(rows.next());
+
             if has_media {
                 grid.push(vec![
                     (At::MediaPrev, 0.74),
@@ -217,6 +221,9 @@ fn grid(
             grid.extend([
                 vec![(At::Speaker, 0.45), (At::Audio, 0.97)],
                 vec![(At::Brightness, 0.5)],
+            ]);
+            grid.extend(rows);
+            grid.extend([
                 Profile::ALL
                     .into_iter()
                     .zip(0..)

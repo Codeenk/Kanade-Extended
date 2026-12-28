@@ -25,7 +25,7 @@ use crate::sources::pulse::Audio;
 use kanade_runtime::service::{self, Service};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Center, Color, Column, Cursor, End, Key, Padding, Parent, Rectangle, Row, Scroll, SpaceBetween,
+    Center, Color, Column, Cursor, Key, Padding, Parent, Rectangle, Row, Scroll, SpaceBetween,
     Stack, Start, Text, Widget, children, request_frame,
 };
 
@@ -57,10 +57,11 @@ use crate::sources::privacy::{self, Privacy};
 use crate::sources::session;
 use crate::sources::system::Radio;
 use crate::sources::wifi::{self as wireless, Failure, Join, Link, Networks, Security};
-use crate::theme::space::{INSET, TARGET};
-use crate::theme::{self, DISABLED, radius};
+use crate::surfaces::slider;
+use crate::theme::space::INSET;
+use crate::theme::{self, DISABLED, ThemeRoles, radius};
 use crate::tiles::{self, Placed, Tile};
-use crate::view::{self, bar, rise};
+use crate::view::{self, rise};
 
 mod arrange;
 mod audio;
@@ -72,19 +73,21 @@ mod wifi;
 // the content's width, which every row fills
 const WIDTH: f32 = geometry::CONTROLS.width - 2.0 * INSET;
 
-const HEADER: f32 = 26.0;
+const HEADER: f32 = 44.0;
 const GAP: f32 = 8.0;
+
+// the small round buttons of the header
+const BUTTON: f32 = 32.0;
 
 // the Stop sharing pill
 const STOP: f32 = 96.0;
 
-// shared Bento card geometry
-const CARD_RADIUS: f32 = 18.0;
-const PILL_RADIUS: f32 = 15.0;
-const RADIO_H: f32 = 52.0;
+// bento tile geometry
+const CARD_RADIUS: f32 = 20.0;
+const RADIO_H: f32 = 56.0;
 
 // a switch / quick toggle
-const SWITCH: f32 = 48.0;
+const SWITCH: f32 = 52.0;
 const SWITCH_GAP: f32 = 8.0;
 const KNOB: f32 = 34.0;
 const KNOB_INSET: f32 = (RADIO_H - KNOB) / 2.0;
@@ -93,28 +96,18 @@ const KNOB_INSET: f32 = (RADIO_H - KNOB) / 2.0;
 const HALO: f32 = 4.0;
 
 const ICON_GAP: f32 = 10.0;
-const LEVEL_GAP: f32 = 10.0;
 
-// room for "100"
-const NUMBER: f32 = 30.0;
-
-// embedded media card
-const MEDIA_IDLE_H: f32 = 44.0;
-const MEDIA_PLAYING_H: f32 = 90.0;
-
-// unified sliders + profiles Bento card
+// the media tile and the two tall sliders beside it, the same height playing or not
+const BLOCK_H: f32 = 176.0;
+const TALL: f32 = 62.0;
+const FOOT: f32 = 30.0;
+const MEDIA_W: f32 = WIDTH - 2.0 * (TALL + GAP);
 const CARD_PAD: f32 = 12.0;
-const CARD_INNER: f32 = WIDTH - 2.0 * CARD_PAD;
 
-// the power profiles' track, their segments a target high inside it
-const TRACK: f32 = 30.0;
-const TRACK_INSET: f32 = 3.0;
-const TRACK_SEG_H: f32 = TRACK - 2.0 * TRACK_INSET;
-const SYSTEM_CARD_H: f32 = 2.0 * CARD_PAD + 2.0 * TARGET + 1.0 + TRACK + 3.0 * LEVEL_GAP;
-
-// the power controls row
-const POWER_HEIGHT: f32 = 46.0;
-const POWER_GAP: f32 = 6.0;
+// the power profiles' chips and the power controls
+const PROFILE_H: f32 = 32.0;
+const POWER_HEIGHT: f32 = 48.0;
+const POWER_GAP: f32 = 8.0;
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(4);
 
 // the embedded notification viewer
@@ -133,13 +126,6 @@ fn hairline() -> Color {
 
 fn active_hairline(accent: Color) -> Color {
     theme::faded(accent, 0.30)
-}
-
-fn tinted_card(accent: Color, strength: f32) -> Color {
-    theme::over(
-        theme::faded(accent, strength),
-        theme::island().surface_container,
-    )
 }
 
 fn contrast_ink(bg: Color) -> Color {
@@ -180,9 +166,9 @@ pub fn surface(
         None => Column::new(children![
             rise(0, header(monitor, ring.as_ref())),
             rise(1, primary_radios(ring.as_ref())),
-            rise(2, quick_toggles(monitor, dnd, ring.as_ref())),
-            rise(3, embedded_media(ring.as_ref(), now)),
-            rise(4, system_card(ring.as_ref())),
+            rise(2, media_block(ring.as_ref(), now)),
+            rise(3, quick_toggles(monitor, dnd, ring.as_ref())),
+            rise(4, profiles(ring.as_ref())),
             rise(5, power_controls(ring.as_ref(), now)),
             rise(6, embedded_notifications(focus.notif_offset, ring.as_ref()))
         ])
@@ -373,22 +359,18 @@ fn header(monitor: &str, ring: Option<&At>) -> Row {
     } else {
         "%A, %-d %b"
     };
-    let time_and_date = Row::new(children![
+    let time_and_date = Column::new(children![
         Text::new(clock::now(config.clock))
             .tabular()
-            .size(17.0)
+            .size(26.0)
             .color(theme::island().on_surface)
             .weight(theme::text::SEMIBOLD),
-        Text::new("·")
-            .size(theme::text::LABEL)
-            .color(theme::faded(theme::island().on_surface_variant, 0.55)),
         Text::new(clock::today().format(date_fmt).to_string())
-            .size(theme::text::LABEL)
+            .size(theme::text::LABEL_SMALL)
             .color(theme::island().on_surface_variant)
             .weight(theme::text::MEDIUM)
     ])
-    .gap(6.0)
-    .align(Center);
+    .gap(1.0);
 
     let mut header: Vec<Box<dyn Widget>> = vec![Box::new(time_and_date)];
 
@@ -477,11 +459,10 @@ fn header_battery_pill() -> Option<Rectangle> {
 // arranges the tiles
 fn pencil(ring: bool) -> Rectangle {
     Rectangle::new()
-        .width(HEADER)
-        .height(HEADER)
-        .radius(HEADER / 2.0)
+        .width(BUTTON)
+        .height(BUTTON)
+        .radius(BUTTON / 2.0)
         .fill(theme::island().surface_container)
-        .border(1.0, hairline())
         .align_child(Center, Center)
         .border_if(ring)
         .cursor(Cursor::Pointer)
@@ -615,24 +596,21 @@ fn quick_toggles(monitor: &str, dnd: Option<bool>, ring: Option<&At>) -> Row {
 }
 
 fn compact_toggle(item: Switch, short: &'static str, width: f32, ring: bool) -> Rectangle {
-    let (fill, ink, edge) = if item.on {
-        let p = theme::island().primary;
-        (p, contrast_ink(p), active_hairline(p))
+    let (fill, ink) = if item.on {
+        (theme::island().primary, theme::island().on_primary)
     } else {
         (
             theme::island().surface_container,
-            theme::island().on_surface_variant,
-            hairline(),
+            theme::island().on_surface,
         )
     };
 
     let tile = Rectangle::new()
         .width(width)
         .height(SWITCH)
-        .radius(PILL_RADIUS)
+        .radius(CARD_RADIUS)
         .continuous()
         .fill(fill)
-        .border(1.0, edge)
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| {
@@ -670,10 +648,9 @@ fn capture_toggle(monitor: &str, width: f32, ring: bool) -> Rectangle {
     let tile = Rectangle::new()
         .width(width)
         .height(SWITCH)
-        .radius(PILL_RADIUS)
+        .radius(CARD_RADIUS)
         .continuous()
         .fill(theme::island().surface_container)
-        .border(1.0, hairline())
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| Semantics::new(Role::Button, "capture").disabled(!available))
@@ -746,98 +723,122 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
         Playback::default()
     };
 
+    let roles = theme::island();
+    let inner_w = MEDIA_W - 2.0 * CARD_PAD;
+
+    let tile = Rectangle::new()
+        .width(MEDIA_W)
+        .height(BLOCK_H)
+        .radius(CARD_RADIUS)
+        .continuous()
+        .fill(roles.surface_container)
+        .padding(CARD_PAD);
+
     let Some(deck) = playback.shown.as_ref() else {
-        return Rectangle::new()
-            .width(WIDTH)
-            .height(MEDIA_IDLE_H)
-            .radius(CARD_RADIUS)
-            .continuous()
-            .fill(theme::island().surface_container)
-            .border(1.0, hairline())
-            .padding(Padding {
-                top: 0.0,
-                right: 14.0,
-                bottom: 0.0,
-                left: 10.0,
-            })
-            .align_child(Start, Center)
-            .child(
-                Row::new(children![
-                    Rectangle::new()
-                        .width(28.0)
-                        .height(28.0)
-                        .radius(9.0)
-                        .continuous()
-                        .fill(theme::island().surface_container_high)
-                        .border(1.0, hairline())
-                        .align_child(Center, Center)
-                        .child(Icon::Music.on(14.0, theme::island().on_surface_variant)),
-                    Text::new("No media playing")
-                        .size(theme::text::LABEL_SMALL)
-                        .color(theme::island().on_surface_variant)
-                        .weight(theme::text::MEDIUM)
-                ])
-                .gap(10.0)
-                .align(Center),
-            );
+        return tile.align_child(Center, Center).child(
+            Column::new(children![
+                Icon::Music.on(22.0, roles.on_surface_variant),
+                Text::new("No media playing")
+                    .size(theme::text::LABEL_SMALL)
+                    .color(roles.on_surface_variant)
+                    .weight(theme::text::MEDIUM)
+            ])
+            .gap(8.0)
+            .align(Center),
+        );
     };
 
-    if !deck.track.settled(now) || !deck.accent.settled(now) {
+    if !deck.track.settled(now) {
         request_frame();
     }
 
     let track = deck.track.target();
-    let accent = deck.accent.at(now);
-    let inner_w = WIDTH - 2.0 * CARD_PAD;
-    let art_side = 46.0;
-    let transport_w = 28.0 + 34.0 + 28.0 + 10.0;
-    let text_w = (inner_w - art_side - 10.0 - 10.0 - transport_w).max(80.0);
+    let art_side = 56.0;
+    let text_w = inner_w - art_side - 10.0;
 
-    let title_text = if track.title.is_empty() {
+    let title = if track.title.is_empty() {
         "Unknown track"
     } else {
         track.title.as_str()
     };
-
-    let mut meta_lines = children![
-        Text::new(title_text)
-            .size(theme::text::LABEL)
-            .color(theme::island().on_surface)
-            .weight(theme::text::SEMIBOLD)
-            .elide()
-    ];
-
-    let artist_text = if track.artist.is_empty() {
+    let artist = if track.artist.is_empty() {
         "Playing"
     } else {
         track.artist.as_str()
     };
-    meta_lines.push(Box::new(
-        Row::new(children![
-            Text::new(artist_text)
+
+    let top = Row::new(children![
+        crate::view::media::art(track, art_side, 14.0),
+        Column::new(children![
+            Text::new(title)
+                .size(theme::text::LABEL)
+                .color(roles.on_surface)
+                .weight(theme::text::SEMIBOLD)
+                .elide(),
+            Text::new(artist)
                 .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
+                .color(roles.on_surface_variant)
                 .weight(theme::text::MEDIUM)
                 .elide(),
-            crate::view::media::state(track.playing, accent, now)
+            crate::view::media::state(track.playing, roles.primary, now)
         ])
         .width(text_w)
-        .justify(SpaceBetween)
-        .gap(6.0)
-        .align(Center),
-    ));
+        .gap(3.0)
+    ])
+    .width(inner_w)
+    .gap(10.0)
+    .align(Center);
+
+    let fraction = deck.timeline.fraction(now);
+    let has_length = !deck.timeline.length.is_zero();
+    let time = |said: String| {
+        Text::new(said)
+            .tabular()
+            .size(10.5)
+            .color(theme::island().on_surface_variant)
+            .weight(theme::text::MEDIUM)
+    };
+
+    let mut timeline = children![sleek_progress_bar(inner_w, fraction, roles.primary)];
+    if has_length {
+        timeline.push(Box::new(
+            Row::new(children![
+                time(format_duration(deck.timeline.position(now))),
+                time(format_duration(deck.timeline.length))
+            ])
+            .width(inner_w)
+            .justify(SpaceBetween),
+        ));
+    }
+
+    let mut progress = Rectangle::new()
+        .width(inner_w)
+        .height(30.0)
+        .align_child(Start, Start)
+        .child(Column::new(timeline).width(inner_w).gap(3.0));
+
+    if deck.can_seek && has_length {
+        let name = deck.name.clone();
+        let length = deck.timeline.length;
+        progress = progress.cursor(Cursor::Pointer).on_drag(move |point| {
+            crate::view::claim();
+            hide();
+            let frac = (point.x / inner_w).clamp(0.0, 1.0);
+            media::seek(name.clone(), length.mul_f64(f64::from(frac)));
+        });
+    }
 
     let prev = media_btn(
         Icon::Previous,
-        28.0,
+        32.0,
         None,
         deck.can_previous.then(|| Control::Previous(deck.name.clone())),
         ring == Some(&At::MediaPrev),
     );
     let play = media_btn(
         if track.playing { Icon::Pause } else { Icon::Play },
-        34.0,
-        Some(accent),
+        40.0,
+        Some(roles.primary),
         if track.playing {
             deck.can_pause.then(|| Control::Pause(deck.name.clone()))
         } else {
@@ -847,123 +848,23 @@ fn embedded_media(ring: Option<&At>, now: Instant) -> Rectangle {
     );
     let next = media_btn(
         Icon::Next,
-        28.0,
+        32.0,
         None,
         deck.can_next.then(|| Control::Next(deck.name.clone())),
         ring == Some(&At::MediaNext),
     );
 
-    let art_frame = Stack::new(children![
-        crate::view::media::art(track, art_side, 11.0),
-        Rectangle::new()
-            .width(art_side)
-            .height(art_side)
-            .radius(11.0)
-            .continuous()
-            .border(1.0, hairline())
-    ])
-    .width(art_side)
-    .height(art_side);
+    let transport = Rectangle::new()
+        .width(inner_w)
+        .height(40.0)
+        .align_child(Center, Center)
+        .child(Row::new(children![prev, play, next]).gap(18.0).align(Center));
 
-    let top_row = Row::new(children![
-        art_frame,
-        Column::new(meta_lines).width(text_w).gap(3.0),
-        Row::new(children![prev, play, next]).gap(5.0).align(Center),
-    ])
-    .width(inner_w)
-    .gap(10.0)
-    .align(Center);
-
-    let fraction = deck.timeline.fraction(now);
-    let has_length = !deck.timeline.length.is_zero();
-    let time_col_w = 34.0;
-    let bar_w = if has_length {
-        (inner_w - 2.0 * time_col_w - 16.0).max(80.0)
-    } else {
-        inner_w
-    };
-    let bar_widget = sleek_progress_bar(bar_w, fraction, accent);
-    let seek_x_offset = if has_length { time_col_w + 8.0 } else { 0.0 };
-
-    let timeline_row: Box<dyn Widget> = if has_length {
-        let played = format_duration(deck.timeline.position(now));
-        let total = format_duration(deck.timeline.length);
-        Box::new(
-            Row::new(children![
-                Rectangle::new()
-                    .width(time_col_w)
-                    .height(14.0)
-                    .align_child(Start, Center)
-                    .child(
-                        Text::new(played)
-                            .tabular()
-                            .size(10.5)
-                            .color(theme::island().on_surface_variant)
-                            .weight(theme::text::MEDIUM),
-                    ),
-                bar_widget,
-                Rectangle::new()
-                    .width(time_col_w)
-                    .height(14.0)
-                    .align_child(End, Center)
-                    .child(
-                        Text::new(total)
-                            .tabular()
-                            .size(10.5)
-                            .color(theme::island().on_surface_variant)
-                            .weight(theme::text::MEDIUM),
-                    ),
-            ])
+    tile.child(
+        Column::new(children![top, progress, transport])
             .width(inner_w)
-            .height(14.0)
-            .gap(8.0)
-            .align(Center),
-        )
-    } else {
-        Box::new(bar_widget)
-    };
-
-    let progress = if deck.can_seek && has_length {
-        let name = deck.name.clone();
-        let length = deck.timeline.length;
-        Rectangle::new()
-            .width(inner_w)
-            .height(14.0)
-            .align_child(Start, Center)
-            .cursor(Cursor::Pointer)
-            .on_drag(move |point| {
-                crate::view::claim();
-                hide();
-                let frac = ((point.x - seek_x_offset) / bar_w).clamp(0.0, 1.0);
-                media::seek(name.clone(), length.mul_f64(f64::from(frac)));
-            })
-            .child(timeline_row)
-    } else {
-        Rectangle::new()
-            .width(inner_w)
-            .height(14.0)
-            .align_child(Start, Center)
-            .child(timeline_row)
-    };
-
-    Rectangle::new()
-        .width(WIDTH)
-        .height(MEDIA_PLAYING_H)
-        .radius(CARD_RADIUS)
-        .continuous()
-        .fill(tinted_card(accent, 0.14))
-        .border(1.0, active_hairline(accent))
-        .padding(Padding {
-            top: 10.0,
-            right: CARD_PAD,
-            bottom: 10.0,
-            left: CARD_PAD,
-        })
-        .child(
-            Column::new(children![top_row, progress])
-                .width(inner_w)
-                .gap(8.0),
-        )
+            .gap(13.0),
+    )
 }
 
 fn media_btn(
@@ -978,17 +879,13 @@ fn media_btn(
         None => theme::island().on_surface,
     };
 
-    let (btn_fill, btn_border) = match fill {
-        Some(bg) => (bg, active_hairline(bg)),
-        None => (theme::faded(theme::island().on_surface, 0.08), hairline()),
-    };
+    let btn_fill = fill.unwrap_or_else(|| theme::faded(theme::island().on_surface, 0.08));
 
     let btn = Rectangle::new()
         .width(side)
         .height(side)
         .radius(side / 2.0)
         .fill(btn_fill)
-        .border(1.0, btn_border)
         .align_child(Center, Center)
         .border_if(ring)
         .child(glyph.on(14.0, ink));
@@ -1308,13 +1205,11 @@ fn charge_limit() -> Option<Switch> {
  * `knob_ring` and `ring` say the ring is on the knob or the whole of it
  */
 fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<At>) -> Rectangle {
+    let roles = theme::island();
     let (fill, ink) = if item.on {
-        (theme::island().primary, theme::island().on_primary)
+        (theme::faded(roles.on_primary, 0.12), roles.on_primary)
     } else {
-        (
-            theme::island().surface_container_high,
-            theme::island().on_surface_variant,
-        )
+        (roles.surface_container_high, roles.on_surface_variant)
     };
 
     let knob = Rectangle::new()
@@ -1339,11 +1234,11 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
     } else {
         0.0
     };
-    // off is quiet all through: a dim glyph, a dim name, a body with no lift; on is lit
-    let name = if item.on {
-        theme::island().on_surface
+    // on is solid, so its words take the ink that reads on it
+    let (name, quiet) = if item.on {
+        (roles.on_primary, theme::faded(roles.on_primary, 0.7))
     } else {
-        theme::island().on_surface_variant
+        (roles.on_surface, roles.on_surface_variant)
     };
 
     let words = Column::new(children![
@@ -1354,7 +1249,7 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
             .elide(),
         Text::new(&item.status)
             .size(theme::text::LABEL_SMALL)
-            .color(theme::island().on_surface_variant)
+            .color(quiet)
             .weight(theme::text::MEDIUM)
             .elide(),
     ])
@@ -1381,7 +1276,7 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
 
     if opens.is_some() {
         parts.push(Box::new(
-            Icon::Forward.on(16.0, theme::island().on_surface_variant),
+            Icon::Forward.on(16.0, quiet),
         ));
     }
 
@@ -1391,18 +1286,10 @@ fn switch(item: Switch, width: f32, knob_ring: bool, ring: bool, opens: Option<A
         .radius(CARD_RADIUS)
         .continuous()
         .fill(if item.on {
-            tinted_card(theme::island().primary, 0.18)
+            roles.primary
         } else {
-            theme::island().surface_container
+            roles.surface_container
         })
-        .border(
-            1.0,
-            if item.on {
-                active_hairline(theme::island().primary)
-            } else {
-                hairline()
-            },
-        )
         .padding(Padding {
             top: 0.0,
             right,
@@ -1473,13 +1360,84 @@ fn run(press: Press) {
  * the speaker, its icon pressed to mute and its chevron to open the Audio sub-surface, then the
  * screen; with `audio` or `brightness` off its Service is never read, and its row is faded and empty
  */
-fn levels(ring: Option<&At>) -> Column {
+// the media tile, then the volume and the brightness as tall sliders, each over its own button
+fn media_block(ring: Option<&At>, now: Instant) -> Row {
+    Row::new(children![
+        embedded_media(ring, now),
+        volume_column(ring),
+        brightness_column(ring)
+    ])
+    .width(WIDTH)
+    .height(BLOCK_H)
+    .gap(GAP)
+}
+
+// a round button under a tall slider
+fn foot(ring: bool) -> Rectangle {
+    Rectangle::new()
+        .width(FOOT)
+        .height(FOOT)
+        .radius(FOOT / 2.0)
+        .fill(theme::island().surface_container)
+        .align_child(Center, Center)
+        .border_if(ring)
+}
+
+fn volume_column(ring: Option<&At>) -> Column {
     let speaker = modules::on("audio").then(|| {
         let audio = Audio::read();
 
         (audio.volume(), audio.muted())
     });
+    let roles = theme::island();
+    let height = BLOCK_H - FOOT - GAP;
 
+    let tall = match speaker {
+        Some((volume, muted)) => {
+            Slider::Speaker.tall(TALL, height, volume, muted, ring == Some(&At::Speaker))
+        }
+        None => slider::column(TALL, height, 0.0, None).opacity(DISABLED),
+    };
+
+    let (volume, muted) = speaker.unwrap_or_default();
+    let glyph = if muted {
+        Icon::SpeakerMuted
+    } else {
+        Icon::Speaker(volume)
+    };
+    let mut mute = foot(false).child(glyph.on(16.0, roles.on_surface));
+
+    if speaker.is_some() {
+        mute = mute
+            .cursor(Cursor::Pointer)
+            .semantics(|| Semantics::new(Role::Toggle, "mute").checked(muted))
+            .on_click(super::on_left(|| {
+                Audio::toggle_mute();
+            }));
+    }
+
+    // opens the Audio sub-surface, faded and not pressable while `audio` is off
+    let mut mixer = foot(ring == Some(&At::Audio))
+        .semantics(|| Semantics::new(Role::Button, "sound").disabled(speaker.is_none()))
+        .child(Icon::Forward.on(14.0, roles.on_surface_variant));
+
+    mixer = if speaker.is_some() {
+        mixer.cursor(Cursor::Pointer).on_click(super::on_left(|| {
+            click(Act::Press(At::Audio));
+        }))
+    } else {
+        mixer.opacity(DISABLED)
+    };
+
+    Column::new(children![
+        tall,
+        Row::new(children![mute, mixer]).gap(TALL - 2.0 * FOOT)
+    ])
+    .width(TALL)
+    .gap(GAP)
+}
+
+fn brightness_column(ring: Option<&At>) -> Column {
     let screen = modules::on("brightness")
         .then(|| {
             let brightness = Brightness::read();
@@ -1487,193 +1445,43 @@ fn levels(ring: Option<&At>) -> Column {
             brightness.present().then(|| brightness.percent())
         })
         .flatten();
+    let height = BLOCK_H - FOOT - GAP;
 
-    let icon = Rectangle::new()
-        .width(TARGET)
-        .height(TARGET)
-        .align_child(Center, Center);
-
-    let volume = match speaker {
-        Some((volume, muted)) => {
-            let icon = icon
-                .cursor(Cursor::Pointer)
-                .semantics(|| Semantics::new(Role::Toggle, "mute").checked(muted))
-                .on_click(super::on_left(|| {
-                    Audio::toggle_mute();
-                }))
-                .child(if muted {
-                    Icon::SpeakerMuted.draw(20.0)
-                } else {
-                    Icon::Speaker(volume).draw(20.0)
-                });
-
-            let tone = if muted {
-                theme::island().on_surface_variant
-            } else {
-                theme::island().on_surface
-            };
-
-            level(
-                icon,
-                Some(Slider::Speaker),
-                Some(volume),
-                tone,
-                ring == Some(&At::Speaker),
-                chevron(ring == Some(&At::Audio), true),
-            )
-        }
-        None => level(
-            icon.child(Icon::Speaker(0).draw(20.0)),
-            None,
-            None,
-            theme::island().on_surface,
-            ring == Some(&At::Speaker),
-            chevron(ring == Some(&At::Audio), false),
+    // a desktop monitor has no backlight to set
+    let tall = match screen {
+        Some(percent) => Slider::Brightness.tall(
+            TALL,
+            height,
+            percent,
+            false,
+            ring == Some(&At::Brightness),
         ),
+        None => slider::column(TALL, height, 0.0, None)
+            .border_if(ring == Some(&At::Brightness))
+            .opacity(DISABLED),
     };
 
     let sun = Rectangle::new()
-        .width(TARGET)
-        .height(TARGET)
+        .width(TALL)
+        .height(FOOT)
         .align_child(Center, Center)
-        .child(Icon::Sun.draw(20.0));
+        .child(Icon::Sun.on(18.0, theme::island().on_surface));
 
-    // a desktop monitor has no backlight to set
-    let brightness = level(
-        sun,
-        screen.map(|_| Slider::Brightness),
-        screen,
-        theme::island().on_surface,
-        ring == Some(&At::Brightness),
-        Rectangle::new().width(TARGET).height(TARGET),
-    );
-
-    Column::new(children![volume, brightness]).gap(LEVEL_GAP)
+    Column::new(children![tall, sun]).width(TALL).gap(GAP)
 }
 
-// unified sliders + power-profile Bento card
-fn system_card(ring: Option<&At>) -> Rectangle {
-    Rectangle::new()
-        .width(WIDTH)
-        .height(SYSTEM_CARD_H)
-        .radius(CARD_RADIUS)
-        .continuous()
-        .fill(theme::island().surface_container)
-        .border(1.0, hairline())
-        .padding(CARD_PAD)
-        .align_child(Start, Center)
-        .child(
-            Column::new(children![
-                levels(ring),
-                Rectangle::new()
-                    .width(CARD_INNER)
-                    .height(1.0)
-                    .fill(hairline()),
-                profiles(ring),
-            ])
-            .width(CARD_INNER)
-            .gap(LEVEL_GAP),
-        )
-}
-
-// opens the Audio sub-surface, faded and not pressable while `audio` is off
-fn chevron(ring: bool, on: bool) -> Rectangle {
-    let chevron = Rectangle::new()
-        .width(TARGET)
-        .height(TARGET)
-        .radius(TARGET / 2.0)
-        .fill(theme::island().surface_container_high)
-        .border(1.0, hairline())
-        .align_child(Center, Center)
-        .border_if(ring)
-        .semantics(|| Semantics::new(Role::Button, "sound").disabled(!on))
-        .child(Icon::Forward.on(14.0, theme::island().on_surface_variant));
-
-    if !on {
-        return chevron.opacity(DISABLED);
-    }
-
-    chevron.cursor(Cursor::Pointer).on_click(super::on_left(|| {
-        click(Act::Press(At::Audio));
-    }))
-}
-
-/*
- * its icon, its bar, its number, then `end`, a chevron or the room one takes; the wheel on the
- * row before `end` moves it, as Left and Right do with the ring on it. None to set leaves that faded
- * and empty
- */
-fn level(
-    icon: Rectangle,
-    slider: Option<Slider>,
-    percent: Option<u8>,
-    tone: Color,
-    ring: bool,
-    end: Rectangle,
-) -> Row {
-    let width = CARD_INNER - TARGET - NUMBER - 3.0 * ICON_GAP - TARGET;
-    let fraction = f32::from(percent.unwrap_or(0)) / 100.0;
-
-    let bar = match slider {
-        Some(slider) => slider.bar_ringed(width, fraction, tone, ring),
-        None => Rectangle::new()
-            .width(width)
-            .height(TARGET)
-            .align_child(Start, Center)
-            .child(bar(width, 0.0, tone)),
-    };
-
-    let number = Rectangle::new()
-        .width(NUMBER)
-        .height(TARGET)
-        .align_child(End, Center)
-        .child(
-            Text::new(percent.map_or_else(String::new, |percent| percent.to_string()))
-                .tabular()
-                .size(theme::text::LABEL_SMALL)
-                .color(theme::island().on_surface_variant)
-                .weight(theme::text::SEMIBOLD),
-        );
-
-    let level = Rectangle::new()
-        .width(CARD_INNER - ICON_GAP - TARGET)
-        .height(TARGET)
-        .radius(TARGET / 2.0)
-        .align_child(Start, Center)
-        .border_if(ring)
-        .child(
-            Row::new(children![icon, bar, number])
-                .gap(ICON_GAP)
-                .align(Center),
-        );
-
-    let level = match slider {
-        Some(slider) => level.on_scroll(move |Scroll { y, .. }| slider.wheel(y)),
-        None => level.opacity(DISABLED),
-    };
-
-    Row::new(children![level, end])
-        .width(CARD_INNER)
-        .gap(ICON_GAP)
-        .align(Center)
-}
-
-/*
- * the bolt, then every profile, the active one filled. One the machine lacks is faded in its place,
- * and with no daemon running so is the whole row
- */
-fn profiles(ring: Option<&At>) -> Rectangle {
+// every profile as a chip, the active one filled; one the machine lacks is faded in its place
+fn profiles(ring: Option<&At>) -> Row {
     let profiles = Profiles::read().clone();
+    let count = Profile::ALL.len() as f32;
+    let width = (WIDTH - SWITCH_GAP * (count - 1.0)) / count;
 
-    let width = CARD_INNER - TARGET - ICON_GAP;
-    let segment = (width - 2.0 * TRACK_INSET) / Profile::ALL.len() as f32;
-
-    let segments = Profile::ALL
+    let chips = Profile::ALL
         .into_iter()
         .map(|profile| {
             Box::new(self::segment(
                 profile,
-                segment,
+                width,
                 profiles.active == Some(profile),
                 profiles.available.contains(&profile),
                 ring == Some(&At::Profile(profile)),
@@ -1681,41 +1489,18 @@ fn profiles(ring: Option<&At>) -> Rectangle {
         })
         .collect();
 
-    let track = Rectangle::new()
-        .width(width)
-        .height(TRACK)
-        .radius(TRACK / 2.0)
-        .fill(theme::island().surface_container_high)
-        .border(1.0, hairline())
-        .padding(TRACK_INSET)
-        .align_child(Start, Center)
-        .child(Row::new(segments));
-
-    let bolt = Rectangle::new()
-        .width(TARGET)
-        .height(TARGET)
-        .align_child(Center, Center)
-        .child(Icon::Bolt.draw(19.0));
-
-    let row = Rectangle::new()
-        .width(CARD_INNER)
-        .height(TRACK)
-        .align_child(Start, Center)
-        .child(Row::new(children![bolt, track]).gap(ICON_GAP).align(Center));
-
-    if profiles.available.is_empty() {
-        row.opacity(DISABLED)
-    } else {
-        row
-    }
+    Row::new(chips)
+        .width(WIDTH)
+        .height(PROFILE_H)
+        .gap(SWITCH_GAP)
 }
 
 fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bool) -> Rectangle {
-    let p = theme::island().primary;
+    let roles = theme::island();
     let segment = Rectangle::new()
         .width(width)
-        .height(TRACK_SEG_H)
-        .radius(TRACK_SEG_H / 2.0)
+        .height(PROFILE_H)
+        .radius(PROFILE_H / 2.0)
         .align_child(Center, Center)
         .border_if(ring)
         .semantics(|| {
@@ -1728,24 +1513,25 @@ fn segment(profile: Profile, width: f32, active: bool, available: bool, ring: bo
             Text::new(profile.label())
                 .size(11.5)
                 .color(if active {
-                    contrast_ink(p)
+                    roles.on_primary
                 } else {
-                    theme::island().on_surface_variant
+                    roles.on_surface
                 })
                 .weight(theme::text::SEMIBOLD),
         );
 
     // filled like a switch that is on
     if active {
-        segment.fill(p)
+        segment.fill(roles.primary)
     } else if available {
         segment
+            .fill(roles.surface_container)
             .cursor(Cursor::Pointer)
             .on_click(super::on_left(move || {
                 click(Act::Press(At::Profile(profile)));
             }))
     } else {
-        segment.opacity(DISABLED)
+        segment.fill(roles.surface_container).opacity(DISABLED)
     }
 }
 
@@ -1802,24 +1588,22 @@ fn power_button(leave: Leave, width: f32, confirming: bool, ring: bool) -> Recta
         Leave::Ending(Ending::Hibernate) => (Icon::Moon, "Hibernate", "hibernate"),
     };
     let label = if confirming { "Confirm?" } else { default_label };
-    let (fill, ink, edge) = if confirming {
+    let (fill, ink) = if confirming {
         let crit = theme::signals().critical;
-        (crit, contrast_ink(crit), active_hairline(crit))
+        (crit, contrast_ink(crit))
     } else {
         (
             theme::island().surface_container,
-            theme::island().on_surface_variant,
-            hairline(),
+            theme::island().on_surface,
         )
     };
 
     Rectangle::new()
         .width(width)
         .height(POWER_HEIGHT)
-        .radius(PILL_RADIUS)
+        .radius(CARD_RADIUS)
         .continuous()
         .fill(fill)
-        .border(1.0, edge)
         .align_child(Center, Center)
         .border_if(ring)
         .cursor(Cursor::Pointer)
@@ -1932,7 +1716,6 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
                 .height(NOTIF_HEADER_H)
                 .radius(NOTIF_HEADER_H / 2.0)
                 .fill(theme::island().surface_container)
-                .border(1.0, hairline())
                 .align_child(Center, Center)
                 .border_if(ring == Some(&At::ClearNotifs))
                 .cursor(Cursor::Pointer)
@@ -1958,7 +1741,6 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
                 .radius(CARD_RADIUS)
                 .continuous()
                 .fill(theme::island().surface_container)
-                .border(1.0, hairline())
                 .align_child(Center, Center)
                 .child(
                     Row::new(children![
@@ -2022,8 +1804,24 @@ fn embedded_notifications(notif_offset: f32, ring: Option<&At>) -> Column {
         .gap(GAP)
 }
 
+// a notification's card is the panel turned over: its text color as the paper, its body as the ink
+fn paper() -> ThemeRoles {
+    let roles = theme::island();
+    let ink = roles.surface;
+
+    ThemeRoles {
+        surface: roles.on_surface,
+        on_surface: ink,
+        on_surface_variant: theme::faded(ink, 0.68),
+        surface_container: theme::faded(ink, 0.06),
+        surface_container_high: theme::faded(ink, 0.10),
+        ..roles
+    }
+}
+
 fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     let id = n.id;
+    let paper = paper();
     let critical = n.urgency == Urgency::Critical;
     let toast = notifications::toast(n);
     let app = if toast.app.is_empty() {
@@ -2046,7 +1844,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     if critical {
         let urgent_txt = Text::new("Urgent")
             .size(10.0)
-            .color(theme::signals().critical)
+            .color(contrast_ink(theme::signals().critical))
             .weight(theme::text::SEMIBOLD);
         let urgent_w = match urgent_txt.width() {
             kanade_runtime::Size::Fixed(w) => w + 12.0,
@@ -2057,7 +1855,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
                 .width(urgent_w)
                 .height(15.0)
                 .radius(7.5)
-                .fill(theme::faded(theme::signals().critical, 0.22))
+                .fill(theme::signals().critical)
                 .align_child(Center, Center)
                 .child(urgent_txt),
         ));
@@ -2065,7 +1863,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     meta_left.push(Box::new(
         Text::new(app)
             .size(11.5)
-            .color(theme::island().on_surface_variant)
+            .color(paper.on_surface_variant)
             .weight(theme::text::MEDIUM)
             .elide(),
     ));
@@ -2076,7 +1874,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
             Text::new(time)
                 .tabular()
                 .size(11.0)
-                .color(theme::faded(theme::island().on_surface_variant, 0.85))
+                .color(theme::faded(paper.on_surface_variant, 0.85))
                 .weight(theme::text::MEDIUM)
         ])
         .width(text_w)
@@ -2085,7 +1883,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         .align(Center),
         Text::new(summary)
             .size(theme::text::LABEL)
-            .color(theme::island().on_surface)
+            .color(paper.on_surface)
             .weight(theme::text::SEMIBOLD)
             .elide()
     ];
@@ -2099,7 +1897,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         lines.push(Box::new(
             Text::new(body_preview)
                 .size(11.5)
-                .color(theme::island().on_surface_variant)
+                .color(paper.on_surface_variant)
                 .weight(theme::text::MEDIUM)
                 .wrap()
                 .max_lines(2)
@@ -2108,7 +1906,7 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
     }
 
     let tile_frame = Stack::new(children![
-        view::toast_tile(&toast, tile_side, 10.0, &theme::island()),
+        view::toast_tile(&toast, tile_side, 10.0, &paper),
         Rectangle::new()
             .width(tile_side)
             .height(tile_side)
@@ -2123,30 +1921,21 @@ fn notif_row(n: &Notification, now_sys: SystemTime) -> Rectangle {
         .width(dismiss_side)
         .height(dismiss_side)
         .radius(dismiss_side / 2.0)
-        .fill(theme::island().surface_container_high)
-        .border(1.0, hairline())
+        .fill(paper.surface_container_high)
         .align_child(Center, Center)
         .cursor(Cursor::Pointer)
         .semantics(|| Semantics::new(Role::Button, "dismiss notification"))
         .on_click(super::on_left(move || {
             Notifications::dismiss(id);
         }))
-        .child(Icon::Dismiss.on(13.0, theme::island().on_surface_variant));
-
-    let (card_fill, card_edge) = if critical {
-        let crit = theme::signals().critical;
-        (tinted_card(crit, 0.12), active_hairline(crit))
-    } else {
-        (theme::island().surface_container, hairline())
-    };
+        .child(Icon::Dismiss.on(13.0, paper.on_surface_variant));
 
     Rectangle::new()
         .width(WIDTH)
         .height(NOTIF_ROW_H)
-        .radius(16.0)
+        .radius(CARD_RADIUS)
         .continuous()
-        .fill(card_fill)
-        .border(1.0, card_edge)
+        .fill(paper.surface)
         .padding(Padding {
             top: 9.0,
             right: 12.0,
@@ -2699,22 +2488,15 @@ pub fn fit() {
     let height = if sub.is_some() {
         geometry::CONTROLS.height
     } else {
-        let has_media = modules::on("media") && Playback::read().shown.is_some();
-        let media_h = if has_media {
-            MEDIA_PLAYING_H
-        } else {
-            MEDIA_IDLE_H
-        };
-        let notif_h = notif_list_height(notif_items().len());
         2.0 * INSET
             + HEADER
             + RADIO_H
+            + BLOCK_H
             + SWITCH
-            + media_h
-            + SYSTEM_CARD_H
+            + PROFILE_H
             + POWER_HEIGHT
             + NOTIF_HEADER_H
-            + notif_h
+            + notif_list_height(notif_items().len())
             + 7.0 * GAP
     };
     super::ask(Surface::Controls, height, None);

@@ -8,12 +8,15 @@ use std::time::{Duration, Instant};
 use crate::sources::brightness::Brightness;
 use crate::sources::pulse::Audio;
 use kanade_runtime::ui::{Role, Semantics};
-use kanade_runtime::{Center, Color, Cursor, Rectangle, Stack, Start, children, request_frame};
+use kanade_runtime::{
+    Center, Color, Cursor, Rectangle, Scroll, Stack, Start, Text, children, request_frame,
+};
 use kanade_runtime::{MutexExt, Widget, service::Service};
 
 use crate::modules;
 use crate::sources::audio::{self, Mixer, Node};
 use crate::theme;
+use crate::surfaces::Outline;
 use crate::theme::space::TARGET;
 use crate::view::bar;
 
@@ -112,21 +115,43 @@ impl Slider {
             .height(TARGET)
             .align_child(Start, Center)
             .cursor(Cursor::Pointer)
-            .semantics(|| {
-                let name = match self {
-                    Slider::Speaker => "volume",
-                    Slider::Brightness => "brightness",
-                    Slider::Microphone => "microphone",
-                    Slider::Stream(_) => "stream",
-                };
-
-                Semantics::new(Role::Slider, name).level(fraction)
-            })
+            .semantics(|| Semantics::new(Role::Slider, self.name()).level(fraction))
             .on_drag(move |point| {
                 crate::view::claim();
                 self.set((point.x / width * 100.0).round().clamp(0.0, 100.0) as u8);
             })
             .child(track)
+    }
+
+    /*
+     * the same level as a tall tile, filled from the bottom and pressed or dragged up and down, its
+     * number at the foot; `ringed` draws the keyboard's ring
+     */
+    pub fn tall(self, width: f32, height: f32, percent: u8, muted: bool, ring: bool) -> Rectangle {
+        let fraction = if muted {
+            0.0
+        } else {
+            (f32::from(percent) / 100.0).min(1.0)
+        };
+
+        column(width, height, fraction, Some(percent))
+            .border_if(ring)
+            .cursor(Cursor::Pointer)
+            .semantics(|| Semantics::new(Role::Slider, self.name()).level(fraction))
+            .on_scroll(move |Scroll { y, .. }| self.wheel(y))
+            .on_drag(move |point| {
+                crate::view::claim();
+                self.set(((1.0 - point.y / height) * 100.0).round().clamp(0.0, 100.0) as u8);
+            })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Slider::Speaker => "volume",
+            Slider::Brightness => "brightness",
+            Slider::Microphone => "microphone",
+            Slider::Stream(_) => "stream",
+        }
     }
 
     // down is lower
@@ -195,6 +220,62 @@ impl Slider {
             Slider::Stream(node) => audio::ask_volume(node, percent),
         }
     }
+}
+
+// the corner of a tall slider
+const TALL_RADIUS: f32 = 20.0;
+
+// a tall slider's tile: the fill from the bottom and the number on it, none when nothing is set
+pub fn column(width: f32, height: f32, fraction: f32, percent: Option<u8>) -> Rectangle {
+    let roles = theme::island();
+    let filled = height * fraction;
+
+    // the number sits on the fill once the fill reaches behind it
+    let ink = if filled >= 28.0 {
+        roles.on_primary
+    } else {
+        roles.on_surface
+    };
+
+    let mut layers = children![Rectangle::new().width(width).height(height)];
+
+    if filled > 0.0 {
+        layers.push(Box::new(
+            Rectangle::new()
+                .width(width)
+                .height(filled)
+                .radius(TALL_RADIUS.min(filled / 2.0))
+                .fill(roles.primary)
+                .translate(0.0, height - filled),
+        ));
+    }
+
+    if let Some(percent) = percent {
+        layers.push(Box::new(
+            Rectangle::new()
+                .width(width)
+                .height(28.0)
+                .align_child(Center, Center)
+                .translate(0.0, height - 30.0)
+                .child(
+                    Text::new(percent.to_string())
+                        .tabular()
+                        .size(theme::text::LABEL)
+                        .color(ink)
+                        .weight(theme::text::SEMIBOLD),
+                ),
+        ));
+    }
+
+    Rectangle::new()
+        .width(width)
+        .height(height)
+        .radius(TALL_RADIUS)
+        .continuous()
+        .fill(roles.surface_container)
+        .clip()
+        .align_child(Start, Start)
+        .child(Stack::new(layers).width(width).height(height))
 }
 
 /*
