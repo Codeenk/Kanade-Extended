@@ -648,10 +648,10 @@ fn capture_toggle(monitor: &str, width: f32, ring: bool) -> Rectangle {
         .semantics(|| Semantics::new(Role::Button, "capture").disabled(!available))
         .child(
             Column::new(children![
-                Icon::Capture.on(17.0, theme::island().on_surface_variant),
+                Icon::Capture.on(17.0, theme::island().on_surface),
                 Text::new("Capture")
                     .size(11.5)
-                    .color(theme::island().on_surface_variant)
+                    .color(theme::island().on_surface)
                     .weight(theme::text::MEDIUM)
             ])
             .gap(3.0)
