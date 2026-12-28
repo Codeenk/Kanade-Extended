@@ -4,6 +4,17 @@ All notable changes in **Kanade-Extended** over upstream [`0x1d1e/kanade`](https
 
 ## [Unreleased]
 
+### Latest
+- Full screen shrinks the notch to a small clock instead of hiding it, with curved ears at every size and an album-colour glow.
+- Control Center rebuilt with flat cards and tall volume and brightness sliders; the accent follows the wallpaper by default (`appearance.accent`).
+- One scroller for every list: finger tracking, flicks, bounce and edge fade.
+- Notifications stack by app in the Control Center, with inline reply, swipe to dismiss and large pictures.
+- Music bars are analysed in-process; `cava` is no longer used. The release binary went from 49 MB to 33 MB.
+- Fixed: volume above 100% showed as 100%; no volume pop-up beside a critical alert; clicks on rows moved into a scrolled list.
+- Removed: rearranging Control Center tiles.
+
+The entries below describe earlier stages of the fork; parts were replaced by the above.
+
 ### Added
 - **OLED Bento Control Center Redesign & Live Header Clock** (`src/surfaces/controls/mod.rs`, `src/view/status.rs`, `src/island/geometry.rs`):
   - Replaced the static `"Controls"` header with a live tabular clock, weekday, and date (`WallClock`-driven) on the top left and a compact battery status pill + framed edit button on the top right.

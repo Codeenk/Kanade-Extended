@@ -9,7 +9,7 @@ sudo pacman -S --needed niri rust base-devel pkgconf wayland libxkbcommon fontco
 
 **Optional packages for full Control Center features** (Wi-Fi, Bluetooth, clipboard, power profiles, night light, GPU Vulkan):
 ```sh
-sudo pacman -S --needed pipewire wl-clipboard networkmanager bluez upower power-profiles-daemon wlsunset vulkan-radeon
+sudo pacman -S --needed pipewire wl-clipboard networkmanager bluez upower power-profiles-daemon wlsunset matugen awww vulkan-radeon
 sudo systemctl enable --now bluetooth.service upower.service power-profiles-daemon.service
 ```
 
@@ -25,7 +25,7 @@ cd Kanade-Extended
 
 Flags:
 - `--shell-only`: skips installing `niri`, `pipewire`, `wl-clipboard`, and `networkmanager` (useful on an already-configured Niri desktop).
-- `--optional`: installs and enables `bluez`, `upower`, `power-profiles-daemon`, and `wlsunset`.
+- `--optional`: installs and enables `bluez`, `upower`, `power-profiles-daemon`, `wlsunset`, `matugen`, and `awww`.
 
 The script backs up any existing `~/.config/niri/config.kdl` to `config.kdl.bak.<timestamp>` and never overwrites it.
 

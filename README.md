@@ -1,93 +1,120 @@
 # Kanade-Extended
 
-**A flush MacBook-style dropping notch, unified Control Center, and native Rust + Vulkan shell for Niri on Arch / CachyOS.**
+**A notch for Niri: clock, Control Center and notifications in one shape at the top of your screen. Native Rust and Vulkan, no QML, no JavaScript.**
 
-> **Kanade-Extended** is an opinionated fork of [`0x1d1e/kanade`](https://github.com/0x1d1e/kanade) (built on a Wayland/Vulkan runtime derived from [`MystiaFin/amane`](https://github.com/MystiaFin/amane)), tailored for a clean top-edge dropping notch, fixed Niri exclusive space, and an all-in-one Control Center with embedded media playback.
-
----
-
-## What Kanade-Extended Changes vs Upstream
-
-- **Flush Top-Edge Dropping Notch**: Anchors at `y = 0` (`margin_top = 0`) with square top corners (`0 px`), smooth bottom corners (`14 px` resting / `24 px` expanded), no bright top border stroke, and a slim `28 px` collapsed height.
-- **Fixed Niri `exclusive_zone` (`28 px`)**: Locks `kanade-reserve` to the `28 px` collapsed notch height so Niri automatically tiles and maximizes windows below the notch—never blocking browser tabs or headerbars, and never causing windows to reflow when the Control Center drops down over them.
-- **Minimal Collapsed Media Notch**: While audio/media plays or pauses, the collapsed `28 px` notch keeps displaying the live clock, battery indicator, and compact animated equalizer strips (`media::state`)—omitting truncated track titles and album art since full media controls appear immediately on hover.
-- **OLED Bento Unified Control Center**:
-  - **Live Header**: Displays tabular clock, weekday, and date on the left, paired with a compact battery status pill and circular tile-customize button on the right.
-  - **Row 1 (50/50 Connectivity Cards)**: Continuous squircle **Wi-Fi** and **Bluetooth** cards with `1 px` hairline rims, accent-tinted active fills, toggle knobs, and sub-surface chevrons.
-  - **Row 2 (4-Column Quick Toggles)**: Evenly distributed continuous squircle **Caffeine**, **Do Not Disturb**, **Night Light**, and **Capture** toggles.
-  - **Row 3 (Ambient Accent Media Card)**: Dynamic album-art color-tinted MPRIS player card with `46 px` squircle art, live visualizer bars, contrast-aware accent Play/Pause button, Previous / Next controls, and an interactive timeline bar with timestamps (collapses to a compact `No media playing` row when idle).
-  - **Row 4 (Unified System Card)**: Grouped Bento card containing interactive **Volume** (with Audio mixer sub-surface) and **Brightness** sliders above a `Power Saver | Balanced | Performance` segmented bar.
-  - **Row 5 (Power Controls)**: Full-width 5-button row (**Lock**, **Suspend**, **Log out**, **Reboot**, **Power off**) wired to Kanade's native `Session` service, with 4-second `"Confirm?"` critical-accent two-click safety on destructive actions.
-  - **Row 6 (Embedded Notification Viewer)**: Inline scrollable notification history (`228 px` max height, newest first) featuring an accent count pill, **Clear all** button, continuous squircle cards with `1 px` hairline rims, `Urgent` badges for critical alerts, 2-line wrapped body previews, relative timestamps (`just now`, `m ago`), and circular `×` dismiss buttons (collapsing to a centered `"No notifications"` card when empty).
-- **Unified Hover & Click Behavior**: Hovering (`150 ms` hover-intent delay) or clicking the resting notch directly expands the unified **Controls** surface; clicking outside or pressing `Escape` retracts cleanly with a `350 ms` cooldown so pointer-leave never re-triggers it.
-- **Pitch Pure Black Finish**: `finish = "tinted-solid"` renders a pure `#000000` notch and Control Center surface with neutral dark-charcoal Bento cards (`#141416`) and subtle `1 px` hairline borders.
-- **Lean Rust + Vulkan Footprint**: Draws only when content changes (`~95–120 MiB` RSS) with zero QML/JS runtime overhead.
+Kanade-Extended is an opinionated fork of [`0x1d1e/kanade`](https://github.com/0x1d1e/kanade), whose Wayland/Vulkan runtime comes from [`MystiaFin/amane`](https://github.com/MystiaFin/amane). It targets Arch / CachyOS with Niri.
 
 ---
 
-## Demo & Screenshots
+## What it does
 
-<p align="center">
-  <img src="assets/demo.gif" alt="Kanade-Extended Demo" width="100%" />
-</p>
+- **A real notch.** It sits flush at the top, curves into the screen edge, and keeps a 28 px strip reserved so windows never hide under it.
+- **Full screen.** It shrinks to a small clock instead of vanishing. Touch beside the clock to bring it back.
+- **Control Center.** Wi-Fi, Bluetooth, media with album art, tall volume and brightness sliders, quick toggles, power profiles and session buttons.
+- **Notifications.** Stacked by app, with action buttons, inline reply, swipe to dismiss and large picture previews.
+- **Volume and brightness pop-ups** that grow out of the notch.
+- **Smooth lists.** They follow your finger, coast after a flick and bounce at the ends.
+- **Your colours.** The accent follows your wallpaper, or set black and white, or any colour.
+- **Music bars** read from your speaker output by Kanade itself. No `cava` needed.
 
-<p align="center">
-  <a href="assets/demo.mp4">Watch full 60fps MP4</a>
-</p>
-
-| Resting Flush Notch (`28 px` Reserved) | Expanded Unified Control Center |
-| :---: | :---: |
-| ![Resting Notch](assets/screenshots/resting-notch.png) | ![Control Center](assets/screenshots/control-center.png) |
+Also from upstream: launcher, clipboard, calendar, weather, timer, screenshots and recording, tray, lock screen and more.
 
 ---
 
-## Quick Start (Arch / CachyOS + Niri)
+## Install (Arch / CachyOS + Niri)
 
-### 1. Automated Install
+### 1. Get the code
+
 ```sh
 git clone https://github.com/Codeenk/Kanade-Extended.git
 cd Kanade-Extended
+```
+
+### 2. Run the installer
+
+```sh
 ./scripts/install.sh --optional
 ```
-- Pass `--shell-only` if you already have Niri, PipeWire, and NetworkManager configured.
-- The installer checks for conflicting notification daemons (`mako`, `dunst`, `swaync`), builds `kanade` with `cargo install --locked`, enables `kanade.service`, and backs up `~/.config/niri/config.kdl` before touching anything.
 
-### 2. Manual Build
-```sh
-sudo pacman -S --needed niri rust base-devel pkgconf wayland libxkbcommon fontconfig freetype2 expat vulkan-icd-loader libpulse pam pipewire wl-clipboard networkmanager bluez upower power-profiles-daemon wlsunset
-cargo install --locked --root "$HOME/.cargo" --path .
-mkdir -p ~/.config/systemd/user
-cp dist/kanade.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now kanade.service
+It installs the packages, builds `kanade` into `~/.cargo/bin` and starts `kanade.service`. The first release build takes about 10 minutes on a 4-core laptop.
+
+- `--shell-only`: you already have Niri, PipeWire and NetworkManager.
+- `--optional`: also Bluetooth, battery, power profiles, night light and wallpaper colours.
+- It stops `mako`, `dunst` or `swaync`, because only one notification daemon can run.
+- It backs up your Niri config and leaves the original untouched.
+
+You also need the Vulkan driver for your GPU: `vulkan-radeon`, `vulkan-intel` or `nvidia-utils`.
+
+### 3. Add the keys
+
+In the `binds { }` block of `~/.config/niri/config.kdl`, replace any binds that already use these keys:
+
+```kdl
+Mod+Space    { spawn-sh "~/.cargo/bin/kanade launcher toggle"; }
+Mod+Alt+C    { spawn-sh "~/.cargo/bin/kanade controls toggle"; }
+Mod+Alt+N    { spawn-sh "~/.cargo/bin/kanade notifications toggle"; }
+Mod+Alt+M    { spawn-sh "~/.cargo/bin/kanade media toggle"; }
+
+XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+; ~/.cargo/bin/kanade osd volume"; }
+XF86AudioLowerVolume allow-when-locked=true { spawn-sh "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-; ~/.cargo/bin/kanade osd volume"; }
 ```
 
-### 3. Verify Environment
+The `osd volume` part shows the slider even when the volume is already at its limit. More binds are in the [Niri setup guide](docs/niri-setup.md).
+
+### 4. Check it
+
 ```sh
 ~/.cargo/bin/kanade doctor
 ```
 
+### Update or remove
+
+```sh
+git pull && cargo install --locked --root "$HOME/.cargo" --path . --force && systemctl --user restart kanade.service
+```
+
+```sh
+./scripts/uninstall.sh
+```
+
 ---
 
-## Hardware & Low-VRAM Notes (AMD Radeon Vega 8 / iGPU)
+## Colours
 
-For integrated GPUs with 1 GB shared VRAM or 60 Hz laptops:
-- Use `finish = "tinted-solid"` (default in this fork, pitch-black `#000000`) or `finish = "paper"` instead of live compositor blur (`finish = "blur"`).
-- Keep `[wallpaper] moving = false` so animated GIF/APNG wallpaper decoding is disabled.
-- Idle rendering draws only when state changes (once per minute for the clock), keeping GPU and CPU usage near zero.
+```sh
+kanade config set appearance.accent system      # follow the wallpaper (default)
+kanade config set appearance.accent mono        # black and white
+kanade config set appearance.accent '#7aa2f7'   # your own
+```
+
+Wallpaper colours need `matugen` and `awww`. Without them a built-in palette is used.
+
+---
+
+## Resource use
+
+Measured on one machine (Ryzen with Vega 8 graphics, 1920×1080, 60 Hz). Yours will differ.
+
+| | |
+|---|---|
+| App size | 33 MB |
+| Memory, resting | about 85–90 MB, of which about 24 MB is private |
+| Graphics memory | about 40 MB at start, 55–70 MB after use |
+| CPU, resting | about 16 ms in 30 seconds |
+
+It redraws only when something changes. Animations and scrolling use more CPU while they move.
 
 ---
 
 ## Documentation
 
-- [Installation Guide](docs/installation.md) — dependencies, installer flags, conflicting notification daemons, uninstall steps
-- [Configuration Guide](docs/configuration.md) — `config.toml` options, notch height / `exclusive_zone`, hover delay, low-VRAM tuning
-- [Niri Setup Guide](docs/niri-setup.md) — `config.kdl` layer rules, IPC keybindings, and `exclusive_zone` window behavior
-- [Changelog](CHANGELOG.md) — full list of changes over upstream Kanade
+- [Installation guide](docs/installation.md)
+- [Configuration](docs/configuration.md)
+- [Niri setup](docs/niri-setup.md)
+- [Changelog](CHANGELOG.md)
 
----
+## Credits and license
 
-## Credits & License
-
-- **Upstream Shell**: [`0x1d1e/kanade`](https://github.com/0x1d1e/kanade)
-- **Wayland/Vulkan Runtime Base**: [`MystiaFin/amane`](https://github.com/MystiaFin/amane)
-- **License**: [Apache License 2.0](LICENSE) — see [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Upstream shell: [`0x1d1e/kanade`](https://github.com/0x1d1e/kanade)
+- Runtime base: [`MystiaFin/amane`](https://github.com/MystiaFin/amane)
+- [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -16,7 +16,7 @@ Usage: ./scripts/install.sh [--shell-only] [--optional]
 
 Options:
   --shell-only   Install only Kanade-Extended build dependencies and shell
-  --optional     Also install and enable Bluetooth, UPower, Power Profiles, and wlsunset
+  --optional     Also install and enable Bluetooth, UPower, Power Profiles, wlsunset, Matugen, and awww
 EOF
             exit 0
             ;;
@@ -44,7 +44,7 @@ if [[ "$SHELL_ONLY" -eq 0 ]]; then
     CORE_PKGS+=(niri pipewire wl-clipboard networkmanager)
 fi
 
-OPTIONAL_PKGS=(bluez upower power-profiles-daemon wlsunset)
+OPTIONAL_PKGS=(bluez upower power-profiles-daemon wlsunset matugen awww)
 
 echo "==> Installing required packages..."
 sudo pacman -S --needed --noconfirm "${CORE_PKGS[@]}"

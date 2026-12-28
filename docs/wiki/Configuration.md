@@ -212,7 +212,7 @@ notes = false
 # clock = { x = 40, y = 40 }
 
 [controls]
-# the switches the Controls Surface shows, in order, each "name" or "name:size" (wifi, bluetooth, caffeine, dnd, night-light, focus, charge-limit, power-profile; half, full or icon, where wifi and bluetooth have no icon); at most three rows, a tile this machine cannot use, like the charge limit without a battery that has one, is left out; the pencil in Controls edits them
+# the switches the Controls Surface shows, in order, each "name" or "name:size" (wifi, bluetooth, caffeine, dnd, night-light, focus, charge-limit, power-profile; half, full or icon, where wifi and bluetooth have no icon); at most three rows, a tile this machine cannot use, like the charge limit without a battery that has one, is left out; the fixed Control Center layout no longer reads it
 tiles = ["wifi", "bluetooth", "caffeine", "dnd", "night-light", "focus"]
 
 [wallpaper]
