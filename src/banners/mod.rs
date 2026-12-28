@@ -594,14 +594,15 @@ pub fn window(monitor: &Monitor) -> LayerWindow {
 
     // the outlines of the cards the compositor blurs behind, each while any of it shows
     let mut outlines = Vec::new();
+    let mut covered = false;
 
     if !placed.is_empty() {
         // reading subscribes this window to the Island, which the Banners hang from, and its slide
         let island = IslandService::read();
         drop(autohide::Wakes::read());
 
-        // under a fullscreen window the cards are not seen, so capture nothing
-        let covered = view::covered(monitor, || island.overview());
+        // over a fullscreen window, raise banners to Overlay and skip live blur capture
+        covered = view::covered(monitor, || island.overview());
 
         // the body moving, they follow it
         if moving || !island.settled(&monitor.name, now) || autohide::moving(&monitor.name, now) {
@@ -734,7 +735,7 @@ pub fn window(monitor: &Monitor) -> LayerWindow {
         .height(height)
         .anchor_vertical(anchor.vertical())
         .anchor_horizontal(anchor.horizontal())
-        .layer(Layer::Top)
+        .layer(if covered { Layer::Overlay } else { Layer::Top })
         .space(Zone::Ignore)
         .namespace("kanade-banners")
         .keyboard(keyboard)

@@ -19,7 +19,6 @@ use crate::banners;
 use crate::cluster::{self, Cluster};
 use crate::config;
 use crate::dock;
-use crate::island::activity::{Lifetime, Priority};
 use crate::island::arbiter::SATELLITES;
 use crate::island::geometry::{self, Rect};
 use crate::island::presentation::{Content, Input, Presentation, Surface};
@@ -277,15 +276,19 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
      */
     let covered = covered(monitor, || island.overview());
     let frame = island.frame(&monitor.name, now);
-    // the OSD's own: Transient, so a debug post of any Feedback cannot hold it over the window;
-    // suppressed when floats() suppresses the OSD over a Peek, Surface, or uncovered Banner
-    let feedback = frame.primary.as_ref().is_some_and(|primary| {
-        primary.priority() == Priority::Feedback
-            && matches!(primary.lifetime(), Lifetime::Transient(_))
-    }) && !island.floats(&monitor.name, &frame);
+    // Reveal over fullscreen for OSD (volume/brightness/keyboard/mode/layout), critical alerts
+    // (critical battery, session countdown), transient alerts, and a brief flash for newly-posted
+    // ongoing alerts (low battery, reminders, recording start), then hide cleanly.
+    let alert = covered::alert_wanted(
+        &monitor.name,
+        frame.primary.as_ref(),
+        covered,
+        island.floats(&monitor.name, &frame),
+        now,
+    );
     let raised = raise(
         &monitor.name,
-        covered && (feedback || island.expanded(&monitor.name)),
+        covered && (alert || island.expanded(&monitor.name)),
         island.settled(&monitor.name, now),
     );
 
