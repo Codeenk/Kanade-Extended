@@ -44,3 +44,7 @@ ADR 0007 moved volume, brightness and mic changes into an Overlay pill of their 
 - Kanade reads input devices and rfkill, through the kernel ABI kept in `src/clock.rs`. Without the input group no key at a limit and no lock light shows; without the rfkill group no airplane mode. `kanade doctor` says which.
 - A fullscreen app with two windows, one fullscreen elsewhere and one maximized to the edges here, counts this output as covered: the match is by app id.
 - The Dock no longer has to stay clear of a pill at the bottom edge.
+
+## Update, 2026-12-28
+
+A covered output's Island is no longer hidden. Unmerged, on a top or bottom edge, it stays on the Overlay layer tucked into a small clock that draws no media, and springs out for the pointer, an alert, the OSD or an open Surface (`src/view/tuck.rs`). Side edges and a merged Dock hide as before.
