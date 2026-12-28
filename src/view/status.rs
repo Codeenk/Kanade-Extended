@@ -483,6 +483,9 @@ pub(super) fn level(
         kanade_runtime::request_frame();
     }
 
+    // muted reads as no sound, whatever the level is
+    let fraction = if level.quiet { 0.0 } else { fraction };
+
     if presentation == Presentation::Compact && upright() {
         return Some(standing::level(level.icon, level.percent, fraction, tone));
     }

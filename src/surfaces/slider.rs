@@ -147,7 +147,7 @@ impl Slider {
 
         let steps = carry - lines * WHEEL;
         let whole = steps.trunc();
-        let percent = (f32::from(from) + whole).clamp(0.0, 100.0) as u8;
+        let percent = (f32::from(from) + whole).clamp(0.0, f32::from(from.max(100))) as u8;
 
         *asked = Some(Asked {
             slider: self,

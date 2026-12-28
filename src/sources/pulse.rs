@@ -112,18 +112,14 @@ impl Audio {
         self.microphone_muted
     }
 
-    // anything above 100 is treated as 100
+    // the callers bound it: a press or drag to 100, a step to where a boosted sink already is
     pub fn set_volume(volume: u8) {
-        worker::run_latest(SPEAKER, move || set(Device::Output, volume.min(100)));
+        worker::run_latest(SPEAKER, move || set(Device::Output, volume));
     }
 
     pub fn step_volume(up: bool, step: u8) -> u8 {
         let current = Audio::read().volume;
-        let want = if up {
-            current.saturating_add(step).min(100)
-        } else {
-            current.saturating_sub(step)
-        };
+        let want = stepped(current, up, step);
         Self::set_volume(want);
         want
     }
@@ -165,6 +161,15 @@ impl Audio {
             audio.microphone_volume,
             audio.microphone_muted,
         )
+    }
+}
+
+// a step never boosts past 100, and never pulls a boosted level down to it
+fn stepped(current: u8, up: bool, step: u8) -> u8 {
+    if up {
+        current.saturating_add(step).min(current.max(100))
+    } else {
+        current.saturating_sub(step)
     }
 }
 
@@ -638,7 +643,8 @@ fn percent(volume: Volume) -> u8 {
 
     let rounded = (level * 100 + normal / 2) / normal;
 
-    rounded.min(100) as u8
+    // past 100 is a boosted sink, which the OSD must show moving
+    rounded.min(u64::from(u8::MAX)) as u8
 }
 
 fn level(percent: u8) -> Volume {
@@ -678,6 +684,20 @@ mod tests {
         assert!(rx2.try_recv().is_err());
 
         subscribers.unsubscribe(id1);
+    }
+
+    #[test]
+    fn a_boosted_level_reads_as_it_is() {
+        let at = |of_hundred: u32| percent(Volume(Volume::NORMAL.0 * of_hundred / 100));
+
+        assert_eq!((at(100), at(145), at(150)), (100, 145, 150));
+    }
+
+    #[test]
+    fn a_step_never_pulls_a_boosted_level_down() {
+        assert_eq!(stepped(98, true, 5), 100);
+        assert_eq!(stepped(145, true, 5), 145);
+        assert_eq!(stepped(145, false, 5), 140);
     }
 
     #[test]
