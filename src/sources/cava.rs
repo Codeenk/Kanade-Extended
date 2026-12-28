@@ -63,6 +63,18 @@ bar_delimiter = 59
 frame_delimiter = 10
 ";
 
+// unchanged bars are published again after this, well inside `LAPSE`
+const HEARTBEAT: Duration = Duration::from_millis(500);
+
+/*
+ * whether `new` is worth publishing over `old`, published `since` ago. Unchanged ones, as silence
+ * gives, redraw nothing but now and then: a view that shows them asks for cava again as it draws,
+ * and one never redrawn would let cava end and start over for good
+ */
+fn republish(old: Option<[u8; BARS]>, new: [u8; BARS], since: Duration) -> bool {
+    old != Some(new) || since >= HEARTBEAT
+}
+
 // the latest bars, as far as cava gave them
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Spectrum {
@@ -236,13 +248,20 @@ fn watched(
  */
 fn read(output: BufReader<ChildStdout>, stop: &Stop, silent: &Cell<bool>) -> io::Error {
     let mut framed = false;
+    let mut shown = None;
+    let mut published = Instant::now();
 
     for line in output.lines() {
         match line {
             Ok(line) => {
                 if let Some(bars) = parse(&line) {
                     framed = true;
-                    Spectrum::write().bars = Some(bars);
+
+                    if republish(shown, bars, published.elapsed()) {
+                        Spectrum::write().bars = Some(bars);
+                        shown = Some(bars);
+                        published = Instant::now();
+                    }
                 }
             }
             Err(error) => return error,
@@ -293,6 +312,20 @@ fn config_file() -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 30 identical lines a second redrew the island for nothing, but a view never redrawn stops
+    // asking and ends cava, so unchanged bars are still published now and then
+    #[test]
+    fn unchanged_bars_are_republished_only_often_enough_to_keep_cava_asked_for() {
+        let bars = [1, 2, 3, 4];
+        let ms = Duration::from_millis;
+
+        assert!(republish(None, bars, ms(0)));
+        assert!(republish(Some([0; BARS]), bars, ms(33)));
+        assert!(!republish(Some(bars), bars, ms(33)));
+        assert!(republish(Some(bars), bars, ms(500)));
+        assert!(HEARTBEAT < LAPSE);
+    }
 
     #[test]
     fn a_frame_is_one_height_per_bar() {

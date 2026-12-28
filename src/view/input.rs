@@ -72,7 +72,14 @@ pub(crate) fn collapse(monitor: &str) {
 // in arms and starts the hover delay, out disarms and starts the grace; IslandService::listen times both
 pub(super) fn hover(monitor: &str, inside: bool, peeks: bool) {
     if IslandService::read().inside(monitor) != inside {
-        IslandService::write().hover(monitor, inside, peeks, Instant::now());
+        // from the small clock the hover counts once the Island is out
+        let wake = if inside && super::tuck::tucked(monitor) {
+            super::tuck::WAKE
+        } else {
+            Default::default()
+        };
+
+        IslandService::write().hover(monitor, inside, peeks, Instant::now() + wake);
     }
 }
 

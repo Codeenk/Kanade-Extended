@@ -10,7 +10,7 @@ use kanade_runtime::MutexExt;
 use kanade_runtime::service::{Service, Write};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Button, Center, Horizontal, Layer, LayerWindow, Monitor, Parent, Rectangle, Scroll, Stack,
+    Button, Center, Horizontal, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Scroll, Stack,
     Start, Vertical, Widget, Zone, clock, request_frame,
 };
 
@@ -44,6 +44,7 @@ mod shape;
 mod standing;
 pub(crate) mod status;
 mod toast;
+mod tuck;
 
 pub(crate) use self::covered::covered;
 use self::covered::raise;
@@ -292,6 +293,22 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
         island.settled(&monitor.name, now),
     );
 
+    // under a fullscreen window an Island nothing wants tucks into a small clock (`tuck`)
+    let tucks = covered && shell.is_none() && !hang.sideways();
+    let motion = config::get();
+    let (tuck, tucking) = tuck::step(
+        &monitor.name,
+        tucks && !alert && !island.expanded(&monitor.name) && !island.inside(&monitor.name),
+        motion.island.motion,
+        motion.island.damping,
+        motion.animation_speed,
+        now,
+    );
+
+    if tucking {
+        request_frame();
+    }
+
     // the spring is ours, so the view asks for frames until it rests
     if !island.settled(&monitor.name, now) {
         request_frame();
@@ -319,9 +336,13 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
         request_frame();
     }
 
-    let pose = stand.pose(island.shape(&monitor.name, now), out);
+    let pose = stand.pose(tuck::shape(island.shape(&monitor.name, now), tuck), out);
     let shape = pose.shape;
-    let still = island.under(&monitor.name);
+    let still = if tuck::tucked(&monitor.name) {
+        Some(tuck::REACH)
+    } else {
+        island.under(&monitor.name)
+    };
     let scene = Scene::new(stand, shell.clone());
     let body_rect = stand.body(pose);
     let area = stand.area(pose, still);
@@ -336,14 +357,29 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
     let launcher_open =
         island.presentation(&monitor.name) == Presentation::Expanded(Surface::Launcher);
 
-    let (holder, room) = form_holder(
-        &island,
-        monitor,
-        content,
-        (body_rect, hang),
-        cluster.as_ref(),
-        now,
-    );
+    /*
+     * past halfway the form is not built at all, so nothing in it keeps running, as the
+     * visualizer's cava would, and the small clock comes in over its place
+     */
+    let (holder, room) = if tuck < 0.5 {
+        let (holder, room) = form_holder(
+            &island,
+            monitor,
+            content,
+            (body_rect, hang),
+            cluster.as_ref(),
+            now,
+        );
+        (holder.opacity((1.0 - 2.0 * tuck).min(1.0)), room)
+    } else {
+        (
+            Rectangle::new()
+                .width(body_rect.width)
+                .height(body_rect.height),
+            0.0,
+        )
+    };
+    let small = (tuck >= 0.5).then(|| small_clock(monitor, body_rect, tuck));
 
     let (laid, scene) = dock_in(
         monitor,
@@ -368,7 +404,13 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
     let canvas_at = |layers| in_canvas(shell.as_ref().map(|_| origin), canvas, layers);
 
     let flat_top = hang.edge == geometry::Edge::Top;
-    let pane = match body_pane(pane_body, body_rect, shape.radius, flat_top, plate.is_some()) {
+    let pane = match body_pane(
+        pane_body,
+        body_rect,
+        shape.radius,
+        flat_top,
+        plate.is_some(),
+    ) {
         Pane::United(united) => united,
         Pane::Under(under) => canvas_at(vec![Box::new(
             Rectangle::new()
@@ -382,13 +424,16 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
     layers.push(nothing());
 
     layers.push(Box::new(holder));
+    layers.push(small.map_or_else(nothing, |small| Box::new(small) as _));
 
     let presentation = island.presentation(&monitor.name);
     let sideways = hang.sideways() && cluster::at_end(presentation);
 
     layers.push(marks(cluster, body_rect, sideways).unwrap_or_else(nothing));
     layers.push(
-        hud(&island, monitor, body_rect, hang, now).map_or_else(nothing, |hud| Box::new(hud) as _),
+        hud(&island, monitor, body_rect, hang, now)
+            .filter(|_| tuck < 0.5)
+            .map_or_else(nothing, |hud| Box::new(hud) as _),
     );
 
     let mut body = Rectangle::new()
@@ -428,7 +473,7 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
      * the body grows over the Satellites as they fade, and they never take the pointer. They come
      * and go, but only about a body smaller than Media's, and rarely mid-press
      */
-    if !island.overview() {
+    if !island.overview() && tuck < 0.5 {
         under.extend(satellites(
             island.satellites(&monitor.name),
             &monitor.name,
@@ -491,7 +536,7 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
         .anchor_vertical(place.anchor.vertical())
         .anchor_horizontal(place.anchor.horizontal())
         .layer(if covered { Layer::Overlay } else { Layer::Top })
-        .visible(!covered || raised)
+        .visible(!covered || raised || tucks)
         .space(Zone::Ignore)
         .namespace("kanade")
         // the panes' outlines, the body drawn alone or united with the Dock's plate
@@ -700,6 +745,18 @@ fn form_holder(
     (holder, room)
 }
 
+// the time alone, dimmed, in a tucked Island's body
+fn small_clock(monitor: &Monitor, body: Rect, tuck: f32) -> Rectangle {
+    let time = rest::rest_items(config::on(&monitor.name).clock, true, None);
+
+    Rectangle::new()
+        .width(body.width)
+        .height(body.height)
+        .align_child(Center, Center)
+        .opacity((2.0 * tuck - 1.0).min(1.0) * tuck::DIM)
+        .child(Row::new(time).align(Center))
+}
+
 // the cluster over the form, at the body's trailing end, or its top corner once a Surface is open
 fn marks(cluster: Option<Cluster>, body: Rect, sideways: bool) -> Option<Box<dyn Widget>> {
     Some(Box::new(cluster?.draw(body, sideways)))
@@ -747,13 +804,7 @@ enum Pane {
  * merged, one pane under both the Island's body and the Dock's plate, in the window's
  * coordinates, which cuts its fill to the two united; the body then has none of its own
  */
-fn body_pane(
-    pane_body: pane::Body,
-    body: Rect,
-    radius: f32,
-    flat_top: bool,
-    merged: bool,
-) -> Pane {
+fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, flat_top: bool, merged: bool) -> Pane {
     if !merged {
         return Pane::Under(Box::new(pane::layer(pane::Pane {
             width: body.width,
