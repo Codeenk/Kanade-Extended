@@ -127,7 +127,8 @@ impl OpenWindow {
         };
 
         // the output's scale times the UI scale puts the virtual space on the real pixels
-        let frame = frame::build(root.as_ref(), width, height, self.scale * ui);
+        let press = self.pointer.shown_press();
+        let frame = frame::build(root.as_ref(), width, height, self.scale * ui, press);
 
         // some widgets read services while drawing
         self.reads.extend(frame.reads);

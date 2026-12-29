@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::animation::moving;
+use crate::clock;
 use crate::graphics::{Area, Corners, Renderer, image};
 use crate::input::Target;
+use crate::input::press;
 use crate::style::Kind;
 use crate::{Fill, Image, Radius, Size, Widget};
 
@@ -29,12 +31,33 @@ impl Widget for Rectangle {
     fn draw(&self, renderer: &mut Renderer, area: Area) {
         let local = transform::local(self, area);
 
-        renderer.transformed(local, |renderer| draw_in_place(self, renderer, area));
+        renderer.transformed(local, |renderer| {
+            let dip = dipped(self, renderer, area);
+
+            match dip {
+                Some(scale) => {
+                    renderer.transformed(transform::about_middle(scale, area), |renderer| {
+                        draw_in_place(self, renderer, area);
+                    });
+                }
+                None => draw_in_place(self, renderer, area),
+            }
+        });
     }
 
     fn collect_targets(&self, area: Area, targets: &mut Vec<Target>) {
         targets::collect_targets(self, area, targets);
     }
+}
+
+// the scale a pressed control draws at; `renderer` is already in the rectangle's own space
+fn dipped(rectangle: &Rectangle, renderer: &Renderer, area: Area) -> Option<f32> {
+    rectangle.handlers.click.as_ref()?;
+
+    let (pressed, scale) = press::drawing()?;
+    let (x, y) = renderer.on_buffer(area.x + area.width / 2.0, area.y + area.height / 2.0);
+
+    pressed.scale_of(area, (x / scale, y / scale), clock::now())
 }
 
 // the drawing as if the rectangle were not rotated, scaled or moved

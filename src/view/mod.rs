@@ -10,8 +10,8 @@ use kanade_runtime::MutexExt;
 use kanade_runtime::service::{Service, Write};
 use kanade_runtime::ui::{Role, Semantics};
 use kanade_runtime::{
-    Button, Center, Color, Horizontal, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Scroll, Stack,
-    Start, Vertical, Widget, Zone, clock, request_frame,
+    Button, Center, Color, Horizontal, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Scroll,
+    Stack, Start, Vertical, Widget, Zone, clock, request_frame,
 };
 
 use crate::autohide;
@@ -54,7 +54,7 @@ pub(crate) use self::entrance::rise;
 use self::forms::{small_form, split, surface};
 use self::hud::hud;
 pub(crate) use self::input::{claim, collapse, input_area, key, open, pin};
-use self::input::{expand, hover, moved_to, press, route, set_armed, set_segment, wheel};
+use self::input::{expand, hover, moved_to, route, set_armed, set_segment, wheel};
 pub(crate) use self::media::{Change, state, tile};
 pub(crate) use self::rest::time_peek;
 use self::rest::{bare, has_battery, placeholder, rest};
@@ -248,16 +248,6 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
      */
     let shell = merge::shell(monitor);
 
-    // a left press swells only the unmerged Island's drawing and hit targets on the pressed monitor
-    let swell = if shell.is_none() {
-        if !island.press_settled(&monitor.name, now) {
-            request_frame();
-        }
-        island.press_scale(&monitor.name, now)
-    } else {
-        1.0
-    };
-
     let origin = shell.as_ref().map_or((0.0, 0.0), |shell| shell.island);
     let edge_offset = shell
         .as_ref()
@@ -425,7 +415,9 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
         body_rect,
         shape.radius,
         flat_top,
-        plate.is_some(), (glow, sweep)) {
+        plate.is_some(),
+        (glow, sweep),
+    ) {
         Pane::United(united) => united,
         Pane::Under(under) => canvas_at(vec![Box::new(
             Rectangle::new()
@@ -519,22 +511,11 @@ pub fn island(monitor: &Monitor) -> LayerWindow {
 
     let window = scene.window();
 
-    let mut content = Rectangle::new()
+    let content = Rectangle::new()
         .width(Parent)
         .height(Parent)
         .align_child(Start, Start)
         .child(Stack::new(layers));
-
-    /*
-     * a held press scales the window's drawing and hit targets about the Island's own centre, not
-     * the window's, so a body hugging an edge never slides off it, and only when unmerged so a
-     * merged Dock plate and icons never scale. The content stays one rectangle in the tree either
-     * way, so the pressed target keeps its key and its hold lasts the press
-     */
-    if swell != 1.0 && shell.is_none() {
-        let (shift_x, shift_y) = press_shift(swell, body_rect, origin, window);
-        content = content.scale(swell).translate(shift_x, shift_y);
-    }
 
     placed(monitor, place.anchor, window, scene.in_window(body_rect));
 
@@ -822,7 +803,14 @@ enum Pane {
  * merged, one pane under both the Island's body and the Dock's plate, in the window's
  * coordinates, which cuts its fill to the two united; the body then has none of its own
  */
-fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, flat_top: bool, merged: bool, (glow, sweep): (Option<Color>, f32)) -> Pane {
+fn body_pane(
+    pane_body: pane::Body,
+    body: Rect,
+    radius: f32,
+    flat_top: bool,
+    merged: bool,
+    (glow, sweep): (Option<Color>, f32),
+) -> Pane {
     if !merged {
         let ear = if flat_top {
             EAR.min(body.height / 2.0)
@@ -872,24 +860,6 @@ fn body_pane(pane_body: pane::Body, body: Rect, radius: f32, flat_top: bool, mer
 }
 
 /*
- * how far the window-sized content moves so that scaling it about the window's centre, then by
- * this, is scaling it about the Island's body instead: the body is not at the window's centre,
- * hanging off one edge, and scaling there alone would slide it off that edge
- */
-fn press_shift(scale: f32, body: Rect, origin: (f32, f32), window: (f32, f32)) -> (f32, f32) {
-    let centre = (window.0 / 2.0, window.1 / 2.0);
-    let body = (
-        origin.0 + body.x + body.width / 2.0,
-        origin.1 + body.y + body.height / 2.0,
-    );
-
-    (
-        (1.0 - scale) * (body.0 - centre.0),
-        (1.0 - scale) * (body.1 - centre.1),
-    )
-}
-
-/*
  * exactly the input region, so leaving it is leaving the island; niri sends leave when it shrinks
  * away from a still pointer. Hover, click and arming share this target: runtime hit-tests only on
  * pointer events, so a body growing under a still pointer (Peek) would not report it. It draws
@@ -904,8 +874,7 @@ fn hover_target(
     peeks: bool,
     compact: f32,
 ) -> (Rectangle, Rc<dyn Fn(f32, f32)>) {
-    let (clicked, held, moved, hovered, scrolled) = (
-        monitor.to_owned(),
+    let (clicked, moved, hovered, scrolled) = (
         monitor.to_owned(),
         monitor.to_owned(),
         monitor.to_owned(),
@@ -928,7 +897,8 @@ fn hover_target(
         .align_child(Start, Start)
         .semantics(|| Semantics::new(Role::Button, "island"))
         .on_hover(move |inside| hover(&hovered, inside, peeks))
-        .on_hold(move |down| press(&held, down))
+        // the whole body is no button: a press on its blank space moves nothing
+        .unpressed()
         .on_move(move |point| tracked(area.x + point.x, area.y + point.y))
         .on_click(move |button| match button {
             Button::Left => expand(&clicked),
@@ -959,38 +929,5 @@ mod tests {
         );
         assert_eq!(reservation_depth(false, true, false, 90.0, 0.0, 12.0), 0.0);
         assert_eq!(reservation_depth(false, false, false, 90.0, 0.0, 12.0), 0.0);
-    }
-
-    #[test]
-    fn the_press_swell_keeps_the_body_centre_still() {
-        let body = Rect {
-            x: 150.0,
-            y: 8.0,
-            width: 220.0,
-            height: 36.0,
-        };
-        let window = (692.0, 572.0);
-
-        // at rest the wrapper moves nothing
-        assert_eq!(press_shift(1.0, body, (0.0, 0.0), window), (0.0, 0.0));
-
-        // scaled about the window's centre and moved back, the body's centre does not move
-        let scale = 1.04;
-        let (shift_x, shift_y) = press_shift(scale, body, (0.0, 0.0), window);
-        let (centre_x, centre_y) = (window.0 / 2.0, window.1 / 2.0);
-        let (x, y) = (body.x + body.width / 2.0, body.y + body.height / 2.0);
-        let moved = (
-            centre_x + scale * (x - centre_x) + shift_x,
-            centre_y + scale * (y - centre_y) + shift_y,
-        );
-
-        assert!((moved.0 - x).abs() < 1e-3);
-        assert!((moved.1 - y).abs() < 1e-3);
-
-        // a merged shell offsets the body, and the shift follows it
-        assert_ne!(
-            press_shift(scale, body, (40.0, 12.0), window),
-            (shift_x, shift_y)
-        );
     }
 }

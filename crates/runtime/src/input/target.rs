@@ -36,6 +36,9 @@ pub struct Handlers {
     pub drop: Option<DropHandler>,
     pub hold: Option<HoldHandler>,
 
+    // not a control to show a press on, as a whole body is not
+    pub(crate) still: bool,
+
     // not a handler, but it belongs to the same spot the pointer is over
     pub cursor: Option<Cursor>,
 }

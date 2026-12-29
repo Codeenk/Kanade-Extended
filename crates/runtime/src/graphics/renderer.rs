@@ -82,6 +82,11 @@ impl Renderer {
     }
 
     // everything drawn inside goes through the local transform before the renderer's own
+    // where a point of the space being drawn lands on the buffer, in real pixels
+    pub fn on_buffer(&self, x: f32, y: f32) -> (f32, f32) {
+        self.transform.map(x, y)
+    }
+
     pub fn transformed(&mut self, local: Transform, draw: impl FnOnce(&mut Renderer)) {
         let outer = self.transform;
 

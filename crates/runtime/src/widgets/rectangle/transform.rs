@@ -44,3 +44,13 @@ pub fn local(rectangle: &Rectangle, area: Area) -> Transform {
         .post_concat(rotate)
         .post_concat(back)
 }
+
+// a scale about the middle of the area, alone
+pub fn about_middle(scale: f32, area: Area) -> Transform {
+    let center_x = area.x + area.width / 2.0;
+    let center_y = area.y + area.height / 2.0;
+
+    Transform::from_translate(-center_x, -center_y)
+        .post_concat(Transform::from_scale(scale, scale))
+        .post_concat(Transform::from_translate(center_x, center_y))
+}

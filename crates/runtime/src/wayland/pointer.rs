@@ -77,16 +77,16 @@ impl WaylandState {
             }
 
             PointerEventKind::Press { button, .. } => {
-                pointer.press();
+                let dipped = pointer.press();
 
                 // only the left button drags
                 if to_button(*button) != Some(Button::Left) {
-                    return false;
+                    return dipped;
                 }
 
                 let held = pointer.start_hold();
 
-                pointer.start_drag() || held
+                pointer.start_drag() || held || dipped
             }
 
             PointerEventKind::Release { button, .. } => {
@@ -102,7 +102,9 @@ impl WaylandState {
                     held = pointer.stop_hold() || stopped_drag;
                 }
 
-                pointer.release(button) || held
+                let dipped = pointer.shown_press().is_some();
+
+                pointer.release(button) || held || dipped
             }
 
             PointerEventKind::Axis {

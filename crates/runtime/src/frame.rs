@@ -3,6 +3,7 @@ use crate::animation::moving;
 use crate::changes::{self, Reads};
 use crate::graphics::{Area, Renderer};
 use crate::input::Target;
+use crate::input::press::{self, Press};
 use crate::service;
 
 // one window's frame: what the gpu draws, and where the widgets take the pointer
@@ -41,12 +42,24 @@ pub fn run_view<T>(view: impl FnOnce() -> T, width: f32, height: f32) -> (T, Rea
 }
 
 // lays the root out in the window, draws it, and collects where it reacts to the pointer
-pub fn build(root: &dyn Widget, width: f32, height: f32, scale: f32) -> Frame {
+pub fn build(
+    root: &dyn Widget,
+    width: f32,
+    height: f32,
+    scale: f32,
+    pressed: Option<Press>,
+) -> Frame {
     let area = root_area(root, width, height);
 
     let mut renderer = Renderer::new(scale);
 
+    if pressed.is_some_and(|pressed| pressed.moving(crate::clock::now())) {
+        moving::set();
+    }
+
+    press::draw(pressed.map(|pressed| (pressed, scale)));
     root.draw(&mut renderer, area);
+    press::draw(None);
 
     let reads = changes::take_read();
 

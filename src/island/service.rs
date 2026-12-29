@@ -14,7 +14,7 @@ use super::arbiter::{self, Arbiter};
 use super::command::Command;
 use super::fade::{Crossfade, Dissolve};
 use super::geometry::{self, Canvas, Hang, Holds, Shape, Sizes, TimePeek};
-use super::motion::{Body, CRITICAL, Mode, Spring};
+use super::motion::{Body, Mode, Spring};
 use super::presentation::{
     Content, Input, LauncherStyle, Presentation, Presentations, Prior, Segment, Surface,
 };
@@ -33,10 +33,6 @@ const GRACE: Duration = Duration::from_millis(250);
 
 // a little past the target and back, like macOS's island
 const DAMPING: f32 = 0.72;
-
-// a left press swells the body this much over its resting size, on a short critical spring
-const PRESS_SCALE: f32 = 1.04;
-const PRESS: Duration = Duration::from_millis(90);
 
 // the island's motion and pointer timings; the defaults are the constants above
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -133,13 +129,6 @@ pub struct IslandService {
 
     // from `retime`, else the defaults
     timings: Timings,
-
-    /*
-     * a left press's swell, from rest at 1.0; one press at a time, scoped to the monitor holding
-     * or settling the swell
-     */
-    press: Spring<1>,
-    pressed_on: Option<String>,
 
     // from `resize` and `fit`, else the defaults: how large each body grows (ADR 0030)
     sizes: Sizes,
@@ -288,8 +277,6 @@ impl Service for IslandService {
             focused_output: None,
             confirmed_output: None,
             timings,
-            press: Spring::new([1.0], timings.motion),
-            pressed_on: None,
             sizes: Sizes::default(),
             auto: None,
             isolated: false,
@@ -361,67 +348,10 @@ impl IslandService {
     // the config's timings, at start and on each reload; a motion under way keeps its own
     pub fn retime(&mut self, timings: Timings) {
         self.timings = timings;
+        kanade_runtime::dip_presses(timings.motion != Mode::Reduced);
         let now = Instant::now();
 
-        // a reload across reduced motion puts the swell at rest rather than carrying a target the
-        // new mode cannot show, so turning motion on or off never jumps
-        if self.press.mode() != timings.motion {
-            self.press
-                .aim([1.0], timings.for_motion(PRESS), timings.motion, now);
-        }
-
         self.follow_progress(now);
-    }
-
-    /*
-     * a left press swells the island a little and the release settles it back, on a short
-     * critically damped spring. A press already headed where it asks is not written again, since
-     * a write wakes every window. Reduced motion never swells
-     */
-    pub fn set_pressed(&mut self, monitor: &str, pressed: bool, now: Instant) {
-        if pressed {
-            if self.pressed_on.as_deref() == Some(monitor) && self.press.target() == [PRESS_SCALE] {
-                return;
-            }
-            if self.pressed_on.as_deref() != Some(monitor) {
-                self.press = Spring::new([1.0], self.timings.motion);
-                self.pressed_on = Some(monitor.to_owned());
-            }
-            self.press.damp(CRITICAL);
-            self.press.aim(
-                [PRESS_SCALE],
-                self.timings.for_motion(PRESS),
-                self.timings.motion,
-                now,
-            );
-        } else {
-            if self.pressed_on.as_deref() != Some(monitor) || self.press.target() == [1.0] {
-                return;
-            }
-            self.press.damp(CRITICAL);
-            self.press.aim(
-                [1.0],
-                self.timings.for_motion(PRESS),
-                self.timings.motion,
-                now,
-            );
-        }
-    }
-
-    // the island's press swell now; exactly 1.0, never moving, on other monitors or under reduced motion
-    pub fn press_scale(&self, monitor: &str, now: Instant) -> f32 {
-        if self.timings.motion == Mode::Reduced || self.pressed_on.as_deref() != Some(monitor) {
-            return 1.0;
-        }
-
-        self.press.at(now)[0]
-    }
-
-    // false while the press swell still moves on `monitor`, so the view keeps asking for frames
-    pub fn press_settled(&self, monitor: &str, now: Instant) -> bool {
-        self.timings.motion == Mode::Reduced
-            || self.pressed_on.as_deref() != Some(monitor)
-            || self.press.settled(now)
     }
 
     /*
@@ -494,15 +424,6 @@ impl IslandService {
             .is_some_and(|auto| !exists(&auto.monitor))
         {
             self.restore(now);
-        }
-
-        if self
-            .pressed_on
-            .as_deref()
-            .is_some_and(|monitor| !exists(monitor))
-        {
-            self.pressed_on = None;
-            self.press = Spring::new([1.0], self.timings.motion);
         }
 
         self.presentations.retain(exists);
@@ -1690,9 +1611,7 @@ impl IslandService {
         island.armed = inside;
         island.under = None;
 
-        let cooling_down = island
-            .hover_cooldown_until
-            .is_some_and(|until| now < until);
+        let cooling_down = island.hover_cooldown_until.is_some_and(|until| now < until);
 
         let due = match (inside, presentation) {
             (true, Presentation::Rest | Presentation::Compact | Presentation::Split)
@@ -1729,9 +1648,6 @@ impl IslandService {
 
     // applies every input that fell due by now, and drops the Transients that expired
     pub fn expire(&mut self, now: Instant) {
-        if self.press.target() == [1.0] && self.press.settled(now) {
-            self.pressed_on = None;
-        }
         for island in std::iter::once(&mut self.untouched).chain(self.islands.values_mut()) {
             if let Some(body) = &mut island.shape {
                 body.tick(now);
@@ -5075,84 +4991,6 @@ mod tests {
         // When collapsed, floats is false again
         island.input(MONITOR, Input::Collapse, now);
         assert!(!island.floats(MONITOR, &frame));
-    }
-
-    #[test]
-    fn a_press_swells_on_a_short_spring_and_the_release_returns_it() {
-        let now = Instant::now();
-        let mut island = IslandService::new();
-
-        assert_eq!(island.press_scale(MONITOR, now), 1.0);
-        assert!(island.press_settled(MONITOR, now));
-
-        island.set_pressed(MONITOR, true, now);
-        assert_eq!(island.press_scale(MONITOR, now), 1.0);
-        assert!(island.press_scale(MONITOR, now + ms(45)) > 1.0);
-        assert!(!island.press_settled(MONITOR, now + ms(45)));
-
-        // Another monitor stays completely unscaled while MONITOR swells and settles.
-        assert_eq!(island.press_scale("DP-1", now + ms(45)), 1.0);
-        assert!(island.press_settled("DP-1", now + ms(45)));
-
-        let held = now + Duration::from_secs(1);
-        assert_eq!(island.press_scale(MONITOR, held), PRESS_SCALE);
-        assert!(island.press_settled(MONITOR, held));
-
-        island.set_pressed(MONITOR, false, held);
-        let falling = island.press_scale(MONITOR, held + ms(45));
-        assert!(falling < PRESS_SCALE && falling > 1.0);
-        assert!(!island.press_settled(MONITOR, held + ms(45)));
-        assert_eq!(island.press_scale("DP-1", held + ms(45)), 1.0);
-        assert!(island.press_settled("DP-1", held + ms(45)));
-        assert_eq!(
-            island.press_scale(MONITOR, held + Duration::from_secs(1)),
-            1.0
-        );
-        assert!(island.press_settled(MONITOR, held + Duration::from_secs(1)));
-    }
-
-    #[test]
-    fn a_press_already_held_is_not_written_again() {
-        let now = Instant::now();
-        let (mut once, mut twice) = (IslandService::new(), IslandService::new());
-
-        once.set_pressed(MONITOR, true, now);
-        twice.set_pressed(MONITOR, true, now);
-        twice.set_pressed(MONITOR, true, now + ms(30));
-
-        // a second write would restart the leg, and the two would part after it
-        for at in [10, 30, 45, 60, 90] {
-            assert_eq!(
-                once.press_scale(MONITOR, now + ms(at)),
-                twice.press_scale(MONITOR, now + ms(at))
-            );
-        }
-    }
-
-    #[test]
-    fn reduced_motion_never_swells() {
-        let now = Instant::now();
-        let mut island = IslandService::new();
-        island.retime(Timings {
-            motion: Mode::Reduced,
-            ..Timings::default()
-        });
-
-        island.set_pressed(MONITOR, true, now);
-        assert_eq!(island.press_scale(MONITOR, now), 1.0);
-        assert_eq!(island.press_scale(MONITOR, now + ms(45)), 1.0);
-        assert_eq!(
-            island.press_scale(MONITOR, now + Duration::from_secs(1)),
-            1.0
-        );
-        assert!(island.press_settled(MONITOR, now));
-
-        // turning motion back on under the same held press does not jump to the old target
-        island.retime(Timings::default());
-        assert_eq!(
-            island.press_scale(MONITOR, now + Duration::from_secs(1)),
-            1.0
-        );
     }
 
     #[test]

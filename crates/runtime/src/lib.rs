@@ -58,6 +58,7 @@ pub use input::cursor_names::{
     ResizeTopRight, ResizeVertical, Text, Wait,
 };
 pub use input::paste;
+pub use input::press::dip_presses;
 pub use input::{Button, Cursor, Key, KeyboardState, Modifiers, PIXELS_PER_LINE, Point, Scroll};
 pub use ipc::{Draws, IpcCall, IpcReply, ipc_socket};
 pub use layer_window::{

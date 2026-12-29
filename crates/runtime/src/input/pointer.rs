@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crate::{Button, Cursor, Scroll};
 
 use super::Target;
+use super::press::Press;
 use super::target::{DragEndHandler, HoldHandler, HoverHandler};
 
 /*
@@ -29,6 +31,9 @@ pub struct Pointer {
     // went away still hears the pointer leave
     hovered: Vec<(Id, HoverHandler)>,
     pressed: Option<Id>,
+
+    // the dip the pressed control shows, kept while it comes back up
+    press: Option<Press>,
     dragged: Option<Dragged>,
 
     // the target a press is held on, with the handler it was told by, which a redraw may not have
@@ -60,6 +65,7 @@ impl Pointer {
             })
         }) {
             self.pressed = None;
+            self.lift();
         }
 
         // Losing eligibility cancels a capture permanently, even if the same target returns.
@@ -97,6 +103,17 @@ impl Pointer {
             .iter()
             .find(|target| target.caret.is_some_and(|caret| caret.id == id))
             .and_then(Target::caret_in_window)
+    }
+
+    // the press to draw, if a control is down or still coming back up
+    pub(crate) fn shown_press(&self) -> Option<Press> {
+        self.press
+    }
+
+    fn lift(&mut self) {
+        if let Some(press) = &mut self.press {
+            press.release(Instant::now());
+        }
     }
 
     // the last frame's targets, in the order they were collected
@@ -182,6 +199,7 @@ impl Pointer {
     pub fn leave(&mut self) -> bool {
         // a button let go outside the window is not a click
         self.pressed = None;
+        self.lift();
         self.inside = false;
 
         // the release will not reach this window, so the drag and the hold end here, unreleased
@@ -251,11 +269,32 @@ impl Pointer {
 
     // click
 
-    pub fn press(&mut self) {
-        self.pressed = self
+    // returns whether a control went down, which is then to be drawn
+    pub fn press(&mut self) -> bool {
+        let index = self
             .find_topmost(|target| target.inert || target.handlers.click.is_some())
-            .filter(|&index| !self.targets[index].inert)
-            .map(|index| self.ids[index]);
+            .filter(|&index| !self.targets[index].inert);
+
+        self.pressed = index.map(|index| self.ids[index]);
+
+        let press = index.and_then(|index| {
+            let target = &self.targets[index];
+            let (left, top, width, height) = target.bounds_in_window()?;
+
+            (!target.handlers.still).then_some(())?;
+            Press::new(
+                target.area,
+                (left + width / 2.0, top + height / 2.0),
+                Instant::now(),
+            )
+        });
+        let went = press.is_some();
+
+        if went {
+            self.press = press;
+        }
+
+        went
     }
 
     // a click only counts when the button is let go over the widget it was pressed on
@@ -263,6 +302,8 @@ impl Pointer {
         let Some(pressed) = self.pressed.take() else {
             return false;
         };
+
+        self.lift();
 
         let released = self.find_topmost(|target| target.inert || target.handlers.click.is_some());
 
@@ -466,5 +507,30 @@ mod tests {
         // no handler of a press: the parent
         assert_eq!(pointer.pressed_at(15.0, 55.0), Some(0));
         assert_eq!(pointer.pressed_at(200.0, 200.0), None);
+    }
+
+    // the press shows on the control only, never on a body marked unpressed, and the click at
+    // its edge still lands
+    #[test]
+    fn a_press_shows_on_a_control_and_not_on_a_body() {
+        let takes = |still| Handlers {
+            click: Some(Rc::new(|_| {})),
+            still,
+            ..Handlers::default()
+        };
+        let mut pointer = Pointer::default();
+        pointer.set_targets(vec![
+            Target::new(Area::new(0.0, 0.0, 200.0, 40.0), takes(true)),
+            Target::new(Area::new(10.0, 10.0, 20.0, 20.0), takes(false)),
+        ]);
+
+        pointer.move_to(100.0, 20.0);
+        assert!(!pointer.press());
+        pointer.release(Button::Left);
+
+        pointer.move_to(10.5, 10.5);
+        assert!(pointer.press());
+        assert!(pointer.shown_press().is_some());
+        assert!(pointer.release(Button::Left));
     }
 }

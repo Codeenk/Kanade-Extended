@@ -53,6 +53,13 @@ impl Rectangle {
         self
     }
 
+    // takes its click without showing the press, for what is a surface rather than a button
+    pub fn unpressed(mut self) -> Self {
+        self.handlers.still = true;
+
+        self
+    }
+
     // true when the pointer comes in, false when it goes out
     pub fn on_hover(mut self, handler: impl Fn(bool) + 'static) -> Self {
         self.handlers.hover = Some(Rc::new(handler));
