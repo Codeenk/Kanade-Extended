@@ -1,6 +1,6 @@
 # Kanade-Extended
 
-**A notch for Niri: clock, Control Center and notifications in one shape at the top of your screen. Native Rust and Vulkan, no QML, no JavaScript.**
+**A notch for Niri: clock, Control Center and notifications in one shape at the top of your screen. Native Rust and Vulkan; the notch uses no QML or JavaScript.**
 
 Kanade-Extended is an opinionated fork of [`0x1d1e/kanade`](https://github.com/0x1d1e/kanade), whose Wayland/Vulkan runtime comes from [`MystiaFin/amane`](https://github.com/MystiaFin/amane). It targets Arch / CachyOS with Niri.
 
