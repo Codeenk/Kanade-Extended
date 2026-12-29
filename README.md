@@ -4,6 +4,12 @@
 
 Kanade-Extended is an opinionated fork of [`0x1d1e/kanade`](https://github.com/0x1d1e/kanade), whose Wayland/Vulkan runtime comes from [`MystiaFin/amane`](https://github.com/MystiaFin/amane). It targets Arch / CachyOS with Niri.
 
+<p align="center">
+  <a href="assets/demo.mp4"><img src="assets/demo.gif" width="440" alt="The notch opening into the Control Center and changing accent colours"></a>
+  <br>
+  <a href="assets/demo.mp4">Watch the full one-minute demo</a>
+</p>
+
 ---
 
 ## What it does
