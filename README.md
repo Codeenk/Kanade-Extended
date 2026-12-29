@@ -27,6 +27,25 @@ Also from upstream: launcher, clipboard, calendar, weather, timer, screenshots a
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%"><img src="assets/screenshots/control-center.png" width="400" alt="Control Center"><br>Control Center</td>
+    <td align="center" valign="top" width="50%"><img src="assets/screenshots/notifications.png" width="400" alt="Notifications in the Control Center"><br>Notifications</td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="assets/screenshots/sound.png" width="400" alt="Sound screen"><br>Sound</td>
+    <td align="center" valign="top"><img src="assets/screenshots/wifi.png" width="400" alt="Wi-Fi screen"><br>Wi-Fi</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/screenshots/resting-notch.png" width="260" alt="Resting notch"><br>Resting</td>
+    <td align="center"><img src="assets/screenshots/fullscreen-clock.png" width="260" alt="Small clock over a full-screen window"><br>Full screen</td>
+  </tr>
+</table>
+
+---
+
 ## Install (Arch / CachyOS + Niri)
 
 ### 1. Get the code
